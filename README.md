@@ -30,9 +30,9 @@
 
 | Role | Member | Core Responsibilities |
 | :--- | :--- | :--- |
-| **Project Lead, Frontend & Backend** | **Reenznly** | Solution architecture (`StudioBench.*`), WinForms navigation shell (`MainShellForm`), `CodeAnastasya Minimal` dual-theme & typography, validation, and `IEventBus` UI subscriptions |
-| **Backend** | **Sam** | SQLite `DatabaseInitializer`, `Data/schema.sql`, `SchemaMigrations`, parameterized repositories & services, QuestPDF invoice exporter, Inno Setup packaging, and GitHub Releases |
-| **Backend, QA & Documentation** | **Efren** | Backend support, QA test execution, boundary-value testing, PRD/TRD/SRS/ERD/wireframes/User Manual, and documentation maintenance |
+| **Project Lead, Frontend & Backend** | [Reenznly (`@rnznly`)](https://github.com/rnznly) | Solution architecture (`StudioBench.*`), WinForms navigation shell (`MainShellForm`), `CodeAnastasya Minimal` dual-theme & typography, validation, and `IEventBus` UI subscriptions |
+| **Backend** | [Sam Hambunan (`@SamHambunan`)](https://github.com/SamHambunan) | SQLite `DatabaseInitializer`, `Data/schema.sql`, `SchemaMigrations`, parameterized repositories & services, QuestPDF invoice exporter, Inno Setup packaging, and GitHub Releases |
+| **Backend, QA & Documentation** | [Efren Pongase (`@tuboa2`)](https://github.com/tuboa2) | Backend support, QA test execution, boundary-value testing, PRD/TRD/SRS/ERD/wireframes/User Manual, and documentation maintenance |
 
 ---
 
@@ -60,6 +60,7 @@ StudioBench/
 - **Design System:** [`Docs/CodeAnastasyaMinimal.md`](Docs/CodeAnastasyaMinimal.md)
 - **Database Schema & Architecture:** [`Docs/database_schema.md`](Docs/database_schema.md) · [`Docs/backend_architecture.md`](Docs/backend_architecture.md)
 - **Stage 1–4 Contracts:** [`Contracts/Stage 1`](Contracts/Stage%201/contracts_stage_1.md) · [`Stage 2`](Contracts/Stage%202/contracts_stage_2.md) · [`Stage 3`](Contracts/Stage%203/contracts_stage_3.md) · [`Stage 4`](Contracts/Stage%204/contracts_stage_4.md)
+- **Phase 2 Slice Contracts (`P2A` & `P2B`):** [`Phase 2 Overview`](Contracts/Phase%202/phase_2_overview.md) · [`P2A Issue`](Contracts/Phase%202/P2A/p2a_github_issue.md) ([`p2a_openapi.yaml`](Contracts/Phase%202/P2A/p2a_openapi.yaml)) · [`P2B Issue`](Contracts/Phase%202/P2B/p2b_github_issue.md) ([`p2b_openapi.yaml`](Contracts/Phase%202/P2B/p2b_openapi.yaml))
 
 ---
 

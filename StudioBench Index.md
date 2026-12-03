@@ -3,7 +3,7 @@
 > **Project Name:** StudioBench (Offline Freelancer & Creative Studio Workspace)  
 > **Repository:** [`rnznly/StudioBench`](https://github.com/rnznly/StudioBench) (unified repository: `Docs/`, `Contracts/`, `src/StudioBench/`, `tests/StudioBench.Tests/`, `installer/`)  
 > **Design System:** [[Docs/CodeAnastasyaMinimal|CodeAnastasya Minimal]] (adapted from [`bryllim/bryl-minimal-design`](https://github.com/bryllim/bryl-minimal-design))  
-> **Team Roster (3 Members):** **Reenznly** (Project Lead, Frontend & Backend) · **Sam** (Backend) · **Efren** (Backend, QA & Documentation)
+> **Team Roster (3 Members):** **Reenznly** ([`@rnznly`](https://github.com/rnznly) — Project Lead, Frontend & Backend) · **Sam Hambunan** ([`@SamHambunan`](https://github.com/SamHambunan) — Backend) · **Efren Pongase** ([`@tuboa2`](https://github.com/tuboa2) — Backend, QA & Documentation)
 
 ---
 
@@ -85,3 +85,17 @@
 | Boundary Tests | [[Contracts/Stage 4/boundary_tests_stage_4\|boundary_tests_stage_4]] | [[Original/Contracts/Stage 4/boundary_tests_stage_4\|Original]] |
 | Examples | [[Contracts/Stage 4/examples_stage_4\|examples_stage_4]] | [[Original/Contracts/Stage 4/examples_stage_4\|Original]] |
 | Handoff Protocol | [[Contracts/Stage 4/handoff_stage_4\|handoff_stage_4]] | [[Original/Contracts/Stage 4/handoff_stage_4\|Original]] |
+
+---
+
+## Phase 2 Execution Slice Contracts (P2A & P2B)
+
+Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices (`p2a_openapi.yaml` and `p2b_openapi.yaml` stay synced 1-to-1 with their `.md` specs). `P2C` (WinForms UI Shell — CodeAnastasya Minimal) and `P2D` (Phase 2 QA & Contract Verification) are planned as the next Phase 2 slices once `P2A` and `P2B` land on `main`.
+
+| Slice / File | Purpose | Status |
+| :--- | :--- | :--- |
+| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active` |
+| [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi]] | P2A frozen contracts & solution scaffold (`1.0.2-p2a`, `3` paths / `3` ops; `p2a_openapi.yaml` synced 1-to-1) | `Ready for Implementation` |
+| [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue]] | Ready-to-paste GitHub issue (`feat/p2a-solution-scaffold`) for Reenznly (`@rnznly`) | `Ready for Implementation` |
+| [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.2-p2b`, `7` paths / `9` ops; `p2b_openapi.yaml` synced 1-to-1) | `Ready for Implementation` |
+| [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | Ready-to-paste GitHub issue (`feat/p2b-core-backend`, Track B1 Sam Hambunan `@SamHambunan` + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Ready for Implementation` |
