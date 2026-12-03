@@ -3,22 +3,22 @@
 | Field | Value |
 | ----- | ----- |
 | **Document ID** | `STAGE1-OPENAPI` |
-| **Contract Version** | `1.0.2-stage1` |
+| **Contract Version** | `1.0.3-stage1` |
 | **Working Project** | `StudioBench` |
-| **Total Operations** | 22 Operations across 16 Paths and 5 Modules |
-| **Status** | Ready for Sign-Off (Pending Exit Gate) |
+| **Total Operations** | 24 Operations across 18 Paths and 5 Modules |
+| **Status** | Ready for Sign-Off (Pending Gate A & Gate B) |
 
 ## OpenAPI-to-C# WinForms Mapping
 
-Because `StudioBench` is a 100% offline Windows Forms (.NET 8) application backed by local SQLite (`%LocalAppData%\StudioBench\studio.db` via raw `Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA user_version;`), each OpenAPI path maps 1-to-1 to a local C# `IService` method rather than a remote HTTP endpoint. Invoice PDF branding follows [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]. This document is mirrored 1-to-1 by `openapi.yaml`.
+Because `StudioBench` is a 100% offline Windows Forms (.NET 8) application backed by local SQLite (`%LocalAppData%\StudioBench\studio.db` via raw `Microsoft.Data.Sqlite` + `Data/schema.sql` + programmatic `PRAGMA user_version;`), each OpenAPI path maps 1-to-1 to a local C# `IService` method rather than a remote HTTP endpoint. Invoice PDF branding follows [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]. This document is mirrored 1-to-1 by `openapi.yaml`.
 
 | OpenAPI Tag | C# Service Interface | Backing SQLite Repository (`Microsoft.Data.Sqlite`) |
 | ----- | ----- | ----- |
 | `Dashboard` | `IDashboardService` | `DashboardRepository` |
 | `Studio` | `IStudioService` | `StudioProfileRepository` |
-| `Clients` | `IClientService` | `ClientRepository` |
+| `Clients` | `IClientService` (includes `UnarchiveClient`) | `ClientRepository` |
 | `Projects` | `IProjectService` | `ProjectRepository`, `DeliverableRepository` |
-| `Invoices` | `IInvoiceService`, `IPdfExportService` | `InvoiceRepository`, `PaymentRepository` |
+| `Invoices` | `IInvoiceService` (includes `UpdateDraftInvoice` & internal `RefreshOverdueStatuses()`), `IPdfExportService` | `InvoiceRepository`, `PaymentRepository` |
 
 ## Canonical OpenAPI 3.0.3 Specification
 
@@ -26,11 +26,12 @@ Because `StudioBench` is a 100% offline Windows Forms (.NET 8) application backe
 openapi: 3.0.3
 info:
   title: StudioBench — Offline Freelancer & Creative Studio Workspace Service Contract
-  version: 1.0.2-stage1
+  version: 1.0.3-stage1
   description: >
     Canonical Stage 1 contract for StudioBench local C# .NET 8 WinForms services
-    and Microsoft.Data.Sqlite repositories (Data/schema.sql + PRAGMA user_version).
-    Paths map 1-to-1 to C# IService methods. PDF branding follows Docs/CodeAnastasyaMinimal.md.
+    and Microsoft.Data.Sqlite repositories (Data/schema.sql 8 tables + 7 indexes +
+    programmatic PRAGMA user_version). Paths map 1-to-1 to C# IService methods.
+    PDF branding follows Docs/CodeAnastasyaMinimal.md.
 paths:
   /dashboard/summary:
     get:
@@ -66,7 +67,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StudioProfile'
+              $ref: '#/components/schemas/UpdateStudioProfileRequest'
       responses:
         '200':
           description: Updated studio profile
@@ -82,6 +83,9 @@ paths:
       tags: [Studio]
       operationId: exportDatabaseBackup
       summary: Export a safe copy of the local SQLite database file
+      description: >
+        Rejects destination paths resolving to active studio.db (or live -wal/-shm files),
+        copies via SqliteConnection.BackupDatabase to a temp staging file, and swaps atomically.
       requestBody:
         required: true
         content:
@@ -93,11 +97,15 @@ paths:
                 destinationPath:
                   type: string
                   minLength: 1
-                  pattern: '\.(db|DB|sqlite|SQLITE)$'
-                  description: Non-empty local destination file path (.db or .sqlite) for the SQLite backup.
+                  pattern: '\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$'
+                  description: Non-empty local destination file path (.db or .sqlite) for the SQLite backup; cannot equal active studio.db.
       responses:
         '200':
           description: Backup completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResult'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -185,6 +193,26 @@ paths:
       responses:
         '200':
           description: Client archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /clients/{clientId}/unarchive:
+    post:
+      tags: [Clients]
+      operationId: unarchiveClient
+      summary: Restore an archived client to active status
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Client unarchived
           content:
             application/json:
               schema:
@@ -429,6 +457,9 @@ paths:
       tags: [Invoices]
       operationId: createInvoice
       summary: Create a new invoice with line items (minItems 1 for Draft and Unpaid)
+      description: >
+        Enforces Client.isArchived == false (422 ERR_VALIDATION_FAILED if archived) and generates
+        the gap-free annual INV-YYYY-NNN number inside a BEGIN IMMEDIATE SQLite transaction.
       requestBody:
         required: true
         content:
@@ -442,6 +473,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /invoices/{invoiceId}:
+    put:
+      tags: [Invoices]
+      operationId: updateDraftInvoice
+      summary: Replace draft invoice metadata and line items (Draft status only & Client.isArchived == false)
+      description: >
+        Edits an existing Draft invoice cleanly (preserving its assigned INV-YYYY-NNN number since
+        Invoices rows are never hard-deleted). Emits invoice.record.updated, followed by
+        invoice.status.issued if submitted with status = Unpaid.
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '200':
+          description: Draft invoice updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -545,11 +612,15 @@ paths:
                 outputPath:
                   type: string
                   minLength: 1
-                  pattern: '\.(pdf|PDF)$'
+                  pattern: '\.(?:[pP][dD][fF])$'
                   description: Non-empty local output file path (.pdf) for the exported PDF.
       responses:
         '200':
           description: PDF exported successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResult'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
@@ -561,22 +632,50 @@ paths:
 
 components:
   schemas:
-    StudioProfile:
+    ExportResult:
+      type: object
+      required: [outputPath, bytesWritten]
+      properties:
+        outputPath: { type: string }
+        bytesWritten: { type: integer, format: int64, minimum: 0 }
+        rowCount: { type: integer, minimum: 0, nullable: true }
+
+    UpdateStudioProfileRequest:
       type: object
       required: [studioName, ownerName, currencySymbol]
       properties:
-        id: { type: integer, readOnly: true }
         studioName: { type: string, minLength: 2, maxLength: 100 }
         ownerName: { type: string, minLength: 2, maxLength: 100 }
         email: { type: string, format: email, maxLength: 150, nullable: true }
         phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
         logoPath:
           type: string
-          pattern: '\.(png|PNG|jpg|JPG|jpeg|JPEG)$'
+          pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$'
           nullable: true
-          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing at render time.
+          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing or unreadable at render time.
         paymentInstructions: { type: string, maxLength: 500, nullable: true }
         currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+
+    StudioProfile:
+      type: object
+      required: [id, studioName, ownerName, currencySymbol, isConfigured]
+      properties:
+        id: { type: integer, readOnly: true }
+        studioName: { type: string, minLength: 2, maxLength: 100 }
+        ownerName: { type: string, minLength: 0, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 150, nullable: true }
+        phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
+        logoPath:
+          type: string
+          pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$'
+          nullable: true
+          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing or unreadable at render time.
+        paymentInstructions: { type: string, maxLength: 500, nullable: true }
+        currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+        isConfigured:
+          type: boolean
+          readOnly: true
+          description: Computed as !string.IsNullOrWhiteSpace(ownerName).
 
     CreateClientRequest:
       type: object
@@ -592,10 +691,16 @@ components:
       allOf:
         - $ref: '#/components/schemas/CreateClientRequest'
         - type: object
-          required: [id, isArchived, createdAt]
+          required: [id, isArchived, activeProjectsCount, createdAt]
           properties:
             id: { type: integer }
             isArchived: { type: boolean }
+            activeProjectsCount:
+              type: integer
+              minimum: 0
+              default: 0
+              readOnly: true
+              description: Count of linked Projects with Status IN ('InProgress', 'ForReview').
             createdAt: { type: string, format: date-time }
 
     CreateProjectRequest:
@@ -610,7 +715,7 @@ components:
           enum: [Lead, InProgress, ForReview, Completed, Archived]
           default: Lead
           description: Defaults to Lead in StudioBench DTO/UI on project creation.
-        agreedRate: { type: number, minimum: 0, maximum: 9999999.99 }
+        agreedRate: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
         maxRevisions:
           type: integer
           minimum: 0
@@ -644,7 +749,7 @@ components:
       properties:
         description: { type: string, minLength: 2, maxLength: 200 }
         quantity: { type: integer, minimum: 1, maximum: 9999 }
-        unitPrice: { type: number, minimum: 0, maximum: 9999999.99 }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
 
     InvoiceItem:
       allOf:
@@ -656,6 +761,7 @@ components:
             lineTotal:
               type: number
               minimum: 0
+              multipleOf: 0.01
               description: Computed as quantity * unitPrice rounded to 2 decimals via MidpointRounding.AwayFromZero.
 
     CreateInvoiceRequest:
@@ -677,13 +783,13 @@ components:
 
     Invoice:
       type: object
-      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, amountPaid, remainingBalance, isOverdue, items]
+      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, currencySymbol, amountPaid, remainingBalance, isOverdue, items]
       properties:
         id: { type: integer }
         invoiceNumber:
           type: string
           pattern: '^INV-\d{4}-\d{3,}$'
-          description: Auto-generated sequential annual identifier (INV-YYYY-NNN); resets to 001 per calendar year without reusing deleted gaps.
+          description: Auto-generated sequential annual identifier (INV-YYYY-NNN) inside BEGIN IMMEDIATE; resets to 001 per calendar year without reusing gaps (Invoices are never hard-deleted).
         clientId: { type: integer }
         projectId: { type: integer, nullable: true }
         issueDate: { type: string, format: date }
@@ -694,9 +800,16 @@ components:
         totalAmount:
           type: number
           minimum: 0
-          description: Sum of lineTotal rounded to 2 decimal places via MidpointRounding.AwayFromZero.
-        amountPaid: { type: number, minimum: 0 }
-        remainingBalance: { type: number, minimum: 0 }
+          multipleOf: 0.01
+          description: Sum of lineTotal computed strictly in C# decimal and rounded to 2 decimal places via MidpointRounding.AwayFromZero.
+        currencySymbol:
+          type: string
+          minLength: 1
+          maxLength: 5
+          default: '₱'
+          readOnly: true
+        amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
+        remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }
         items:
           type: array
@@ -707,7 +820,7 @@ components:
       type: object
       required: [amountPaid, paymentDate, paymentMethod]
       properties:
-        amountPaid: { type: number, exclusiveMinimum: 0, maximum: 9999999.99 }
+        amountPaid: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 99999999999.99, multipleOf: 0.01 }
         paymentDate: { type: string, format: date }
         paymentMethod:
           type: string
@@ -738,7 +851,8 @@ components:
         totalUnpaidAmount:
           type: number
           minimum: 0
-          description: Sum of remainingBalance across Unpaid, Partial, and Overdue invoices.
+          multipleOf: 0.01
+          description: Sum of remainingBalance computed strictly in C# decimal across Unpaid, Partial, and Overdue invoices (excluding Draft and Paid).
         overdueInvoicesCount:
           type: integer
           minimum: 0
@@ -764,7 +878,7 @@ components:
             - ERR_VALIDATION_FAILED
             - ERR_NOT_FOUND
             - ERR_DUPLICATE_INVOICE_NO
-            - ERR_ENTITY_IN_USE
+            - ERR_ENTITY_IN_USE # [Reserved — SQLite ON DELETE RESTRICT safety guard; entity lifecycle uses archiveClient/voidInvoice]
             - ERR_INVOICE_EMPTY
             - ERR_OVERPAYMENT_NOT_ALLOWED
             - ERR_INVALID_STATE_TRANSITION

@@ -11,12 +11,16 @@ public static class DomainEventTypes
     public const string ClientRecordCreated = "client.record.created";
     public const string ClientRecordUpdated = "client.record.updated";
     public const string ClientRecordArchived = "client.record.archived";
+    public const string ClientRecordUnarchived = "client.record.unarchived";
     public const string ProjectRecordCreated = "project.record.created";
+    public const string ProjectRecordUpdated = "project.record.updated";
     public const string ProjectStatusChanged = "project.status.changed";
     public const string ProjectRevisionLogged = "project.revision.logged";
     public const string ProjectRevisionLimitExceeded = "project.revision.limit_exceeded";
+    public const string ProjectDeliverableCreated = "project.deliverable.created";
     public const string ProjectDeliverableToggled = "project.deliverable.toggled";
     public const string InvoiceRecordCreated = "invoice.record.created";
+    public const string InvoiceRecordUpdated = "invoice.record.updated";
     public const string InvoiceStatusIssued = "invoice.status.issued";
     public const string InvoiceStatusOverdueDetected = "invoice.status.overdue_detected";
     public const string InvoicePaymentRecorded = "invoice.payment.recorded";
@@ -31,12 +35,16 @@ public static class DomainEventTypes
         ClientRecordCreated,
         ClientRecordUpdated,
         ClientRecordArchived,
+        ClientRecordUnarchived,
         ProjectRecordCreated,
+        ProjectRecordUpdated,
         ProjectStatusChanged,
         ProjectRevisionLogged,
         ProjectRevisionLimitExceeded,
+        ProjectDeliverableCreated,
         ProjectDeliverableToggled,
         InvoiceRecordCreated,
+        InvoiceRecordUpdated,
         InvoiceStatusIssued,
         InvoiceStatusOverdueDetected,
         InvoicePaymentRecorded,

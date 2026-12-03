@@ -7,5 +7,5 @@ namespace StudioBench.Contracts;
 /// </summary>
 public interface IPdfExportService
 {
-    ServiceResult ExportInvoicePdf(int invoiceId, string outputPath);
+    ServiceResult<ExportResult> ExportInvoicePdf(int invoiceId, string outputPath);
 }

@@ -3,11 +3,11 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE1-EVENTS-SCHEMA` |
-| **Contract Version** | `1.0.2-stage1` |
+| **Contract Version** | `1.0.3-stage1` |
 | **Working Project** | `StudioBench` |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published over the local in-process C# `IEventBus` (`InMemoryEventBus`). Every event listed in [[Contracts/Stage 1/events|events.md]] must conform to this envelope and its event-specific payload schema.
+Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published over the local in-process C# `IEventBus` (`InMemoryEventBus`). Every event (21 total) listed in [[Contracts/Stage 1/events|events.md]] must conform to this envelope and its event-specific payload schema.
 
 > **Version Disambiguation Note:** `DomainEventEnvelope.schemaVersion` is the string `"1.0"` identifying the Stage 1 event contract envelope, distinct from SQLite's integer `PRAGMA user_version` database schema version.
 
@@ -45,19 +45,23 @@ Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published
         "client.record.created",
         "client.record.updated",
         "client.record.archived",
+        "client.record.unarchived",
         "project.record.created",
+        "project.record.updated",
         "project.status.changed",
         "project.revision.logged",
         "project.revision.limit_exceeded",
+        "project.deliverable.created",
         "project.deliverable.toggled",
         "invoice.record.created",
+        "invoice.record.updated",
         "invoice.status.issued",
         "invoice.status.overdue_detected",
         "invoice.payment.recorded",
         "invoice.status.paid_in_full",
         "invoice.pdf.exported"
       ],
-      "description": "Canonical Stage 1 event name (<domain>.<entity>.<action>)."
+      "description": "Canonical Stage 1 event name (<domain>.<entity>.<action>, 21 total)."
     },
     "schemaVersion": {
       "type": "string",
@@ -81,9 +85,9 @@ Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published
       ]
     },
     "correlationId": {
-      "type": "string",
+      "type": ["string", "null"],
       "format": "uuid",
-      "description": "Optional ID linking a user UI action to cascading events."
+      "description": "Optional nullable ID linking a user UI action to cascading events."
     },
     "payload": {
       "type": "object",

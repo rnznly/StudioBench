@@ -8,6 +8,10 @@ public static class ErrorCodes
     public const string ValidationFailed = "ERR_VALIDATION_FAILED";
     public const string NotFound = "ERR_NOT_FOUND";
     public const string DuplicateInvoiceNo = "ERR_DUPLICATE_INVOICE_NO";
+
+    /// <summary>
+    /// [Reserved — SQLite ON DELETE RESTRICT safety guard; entity lifecycle uses ArchiveClient/VoidInvoice].
+    /// </summary>
     public const string EntityInUse = "ERR_ENTITY_IN_USE";
     public const string InvoiceEmpty = "ERR_INVOICE_EMPTY";
     public const string OverpaymentNotAllowed = "ERR_OVERPAYMENT_NOT_ALLOWED";

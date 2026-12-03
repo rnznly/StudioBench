@@ -3,52 +3,57 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE2-EVENTS` |
-| **Contract Version** | `1.0.2-stage2` |
-| **Extends** | `STAGE1-EVENTS` (`1.0.2-stage1`) |
+| **Contract Version** | `1.0.3-stage2` |
+| **Extends** | `STAGE1-EVENTS` (`1.0.3-stage1`) |
+| **Working Project** | `StudioBench` |
 | **Design System Reference** | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] (WinForms UI updates & QuestPDF branding) |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-All 21 internal events below conform to the envelope defined in [[Contracts/Stage 2/events_schema_stage_2|events_schema_stage_2.md]] (`schemaVersion: "2.0"`, string constant distinct from SQLite `PRAGMA user_version` integer) and are published over the local in-process C# `IEventBus` (implemented by `InMemoryEventBus`).
+All 25 internal events below conform to the envelope defined in [[Contracts/Stage 2/events_schema_stage_2|events_schema_stage_2.md]] (`schemaVersion: "2.0"`, string constant distinct from SQLite `PRAGMA user_version` integer) and are published over the local in-process C# `IEventBus` (implemented by `InMemoryEventBus`).
 
 ## Naming Convention
 `<domain>.<entity>.<action>` in lowercase `snake_case`.
 
-## Canonical Event Catalog (21 Events: 17 Stage 1 + 4 Stage 2)
+## Canonical Event Catalog (25 Events: 21 Stage 1 + 4 Stage 2)
 
 | Event Type | Stage | Producer | Trigger Condition | Primary Subscribers / UI Effects |
 | :--- | :--- | :--- | :--- | :--- |
-| `system.database.initialized` | Stage 1 | `DatabaseInitializer` | App startup completes SQLite check/seed | `MainShellForm` enables navigation & loads `DashboardView` |
+| `system.database.initialized` | Stage 1 | `DatabaseInitializer` | App startup completes SQLite check/seed (`8` tables = `7` core + `SchemaMigrations`, `'001_InitialSchema'`) | `MainShellForm` enables navigation & loads `DashboardView` |
 | `system.error.logged` | **Stage 2** | `AppLogger` | Unexpected I/O or runtime error written to `app.log` | Optional monochrome status-bar warning indicator in `MainShellForm` |
 | `studio.profile.updated` | Stage 1 | `StudioService` | Freelancer saves Studio Settings | Updates sidebar studio title/logo and QuestPDF A4 header defaults (per [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]]) |
 | `studio.backup.created` | Stage 1 | `StudioService` | Local `.db` backup finishes | Shows confirmation banner/toast with destination path |
-| `studio.database.restored` | **Stage 2** | `StudioService` | Valid `.db`/`.sqlite` backup restored over active database | Forces full reload of all 5 views (`DashboardView`, `ClientsView`, `ProjectsView`, `InvoicesView`, `SettingsView`) & sidebar branding |
+| `studio.database.restored` | **Stage 2** | `StudioService` | Valid `.db`/`.sqlite` backup passes staging checks and restores over active database | Forces full reload of all 5 views (`DashboardView`, `ClientsView`, `ProjectsView`, `InvoicesView`, `SettingsView`) & sidebar branding |
 | `client.record.created` | Stage 1 | `ClientService` | New client saved | Refreshes `ClientsView` grid & Project/Invoice client dropdowns |
 | `client.record.updated` | Stage 1 | `ClientService` | Existing client edited | Refreshes Client detail drawer & grids |
 | `client.record.archived` | Stage 1 | `ClientService` | Client soft-archived | Removes from active client selectors; retains historical views |
-| `project.record.created` | Stage 1 | `ProjectService` | New project created | Updates Dashboard Active Projects KPI & `ProjectsView` grid |
-| `project.status.changed` | Stage 1 | `ProjectService` | Project status transitions | Updates Dashboard KPIs & status filters |
+| `client.record.unarchived` | Stage 1 | `ClientService` | Archived client restored (`POST /clients/{clientId}/unarchive`) | Restores client into active Project/Invoice selectors & refreshes `ClientsView` |
+| `project.record.created` | Stage 1 | `ProjectService` | New project created | Updates Dashboard Active Projects KPI, Client `activeProjectsCount`, & `ProjectsView` grid |
+| `project.record.updated` | Stage 1 | `ProjectService` | Existing project edited (`PUT /projects/{projectId}`) | Refreshes Project detail view, Client `activeProjectsCount`, & Dashboard KPIs/Deadlines |
+| `project.status.changed` | Stage 1 | `ProjectService` | Project status transitions | Updates Dashboard KPIs, Client `activeProjectsCount`, & status filters |
 | `project.revision.logged` | Stage 1 | `ProjectService` | `revisionsUsed` incremented (allowed even when pre-increment `revisionsUsed >= maxRevisions`) | Updates project card counter (`Used / Max`) |
-| `project.revision.limit_exceeded` | Stage 1 | `ProjectService` | Post-increment `revisionsUsed > maxRevisions` | Triggers monochrome warning pill/dialog on `ProjectsView` detail |
+| `project.revision.limit_exceeded` | Stage 1 | `ProjectService` | Post-increment `revisionsUsed > maxRevisions` | Triggers monochrome 2px-bordered warning pill/dialog on `ProjectsView` detail ([[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]]) |
+| `project.deliverable.created` | Stage 1 | `ProjectService` | New deliverable item added (`POST /projects/{projectId}/deliverables`) | Appends checklist item & increments Dashboard Pending Deliverables KPI |
 | `project.deliverable.toggled` | Stage 1 | `ProjectService` | Deliverable checkbox toggled | Recalculates project completion percentage & Dashboard Pending Deliverables KPI |
 | `project.deliverable.deleted` | **Stage 2** | `ProjectService` | Deliverable row removed from project checklist | Removes checklist item & recalculates Dashboard Pending Deliverables KPI |
 | `invoice.record.created` | Stage 1 | `InvoiceService` | New invoice saved (`Draft` or `Unpaid`; evaluates `Overdue` if `Unpaid` and `today > dueDate`) | Refreshes `InvoicesView` grid & Dashboard Unpaid Balance KPI |
+| `invoice.record.updated` | Stage 1 | `InvoiceService` | `Draft` invoice updated via `PUT /invoices/{invoiceId}` (followed by `invoice.status.issued` if status becomes `Unpaid`) | Refreshes `InvoicesView` row/totals & Dashboard KPIs if issued |
 | `invoice.status.issued` | Stage 1 | `InvoiceService` | `Draft` invoice transitioned to `Unpaid` (or `Overdue` if `today > dueDate`) | Refreshes Invoice status pill & Dashboard Unpaid Balance KPI |
 | `invoice.status.voided` | **Stage 2** | `InvoiceService` | `Draft`, `Unpaid`, or `Overdue` invoice with zero logged payments (`amountPaid == 0.00`) voided | Marks invoice `Void`, clears `isOverdue` flag, recalculates Dashboard Unpaid Total & Overdue KPI, and refreshes `ClientFinancialSummary` |
-| `invoice.status.overdue_detected` | Stage 1 | `InvoiceService` | Startup/refresh detects `today > dueDate` on `Unpaid`/`Partial` invoice (max once per `invoiceId` per local day) | Highlights overdue rows & updates Overdue KPI card |
+| `invoice.status.overdue_detected` | Stage 1 | `InvoiceService` | `RefreshOverdueStatuses()` detects `today > dueDate` on `Unpaid`/`Partial` invoice (`Unpaid -> Overdue`; `Partial` remains `Partial` with `isOverdue = true`; max once per `(invoiceId, localDate)` via `Invoices.LastOverdueAlertDate`) | Highlights overdue rows & updates Overdue KPI card |
 | `invoice.payment.recorded` | Stage 1 | `InvoiceService` | Partial or full payment logged | Recalculates invoice balance, status, and Dashboard Unpaid Total |
 | `invoice.status.paid_in_full` | Stage 1 | `InvoiceService` | `remainingBalance == 0.00` | Marks invoice `Paid`, clears `isOverdue` badge, notifies Dashboard |
 | `invoice.pdf.exported` | Stage 1 | `PdfExportService` | QuestPDF finishes writing A4 `.pdf` (per [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]]) | Shows "Open PDF" / "Open Folder" action prompt |
 
-## Event Payload Schemas (All 21 Events)
+## Event Payload Schemas (All 25 Events)
 
-All monetary payload fields use rounded 2-decimal `number` values (`MidpointRounding.AwayFromZero`), dates use `YYYY-MM-DD`, and string lengths match [[Contracts/Stage 2/openapi_stage_2|openapi_stage_2.md]].
+All monetary payload fields use C# `decimal` rounded to 2 decimal places (`MidpointRounding.AwayFromZero`), dates use `YYYY-MM-DD`, and string lengths match [[Contracts/Stage 2/openapi_stage_2|openapi_stage_2.md]].
 
 ### System & Studio Events
 
 1. **`system.database.initialized`** (`DatabaseInitializer`)
-   - `databasePath` (`string`, required): Active `%LocalAppData%\StudioBench\studio.db` path.
+   - `databasePath` (`string`, required): Active (or diagnostics-redacted) `%LocalAppData%\StudioBench\studio.db` path.
    - `schemaVersion` (`integer`, required, `>= 1`): SQLite `PRAGMA user_version`.
-   - `tableCount` (`integer`, required, `>= 0`): Verified table count (`7`).
+   - `tableCount` (`integer`, required, `== 8`): Verified total SQLite table count (`7` core domain tables + `SchemaMigrations`).
    - `isFirstLaunch` (`boolean`, required): `true` if `Data/schema.sql` initialized a new database on launch.
    - `foreignKeysEnabled` (`boolean`, required): Result of `PRAGMA foreign_keys;`.
 
@@ -64,15 +69,16 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
    - `ownerName` (`string`, required)
    - `currencySymbol` (`string`, required)
    - `logoPath` (`string | null`, optional)
+   - `isConfigured` (`boolean`, optional, `true` after `PUT /studio/profile`)
 
 4. **`studio.backup.created`** (`StudioService`)
    - `destinationPath` (`string`, required): Output `.db`/`.sqlite` backup path.
    - `bytesWritten` (`integer`, required, `>= 0`): Backup file size in bytes.
-   - `tableCount` (`integer`, optional, `>= 0`): Table count in exported backup (`7`).
+   - `tableCount` (`integer`, optional, `>= 8`): Table count in exported backup (`8`).
 
 5. **`studio.database.restored`** (`StudioService` — **Stage 2**)
    - `sourceBackupPath` (`string`, required): Validated `.db`/`.sqlite` source backup path.
-   - `restoredTableCount` (`integer`, required, `>= 7`): Confirmed table count restored (`7`).
+   - `restoredTableCount` (`integer`, required, `>= 8`): Confirmed table count restored (`8`).
    - `schemaVersion` (`integer`, optional, `>= 1`): Active SQLite `PRAGMA user_version` after restore.
 
 ### Client Events
@@ -92,51 +98,71 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
    - `fullName` (`string`, required)
    - `isArchived` (`boolean`, required, `true`)
 
+9. **`client.record.unarchived`** (`ClientService`)
+   - `clientId` (`integer`, required)
+   - `fullName` (`string`, required)
+   - `isArchived` (`boolean`, required, `false`)
+
 ### Project & Deliverable Events
 
-9. **`project.record.created`** (`ProjectService`)
-   - `projectId` (`integer`, required)
-   - `clientId` (`integer`, required)
-   - `title` (`string`, required)
-   - `status` (`string`, required): `Lead | InProgress | ForReview | Completed | Archived`
-   - `maxRevisions` (`integer`, required, `0..99`)
-   - `category` (`string | null`, optional)
-   - `dueDate` (`string | null`, optional, `YYYY-MM-DD`)
+10. **`project.record.created`** (`ProjectService`)
+    - `projectId` (`integer`, required)
+    - `clientId` (`integer`, required)
+    - `title` (`string`, required)
+    - `status` (`string`, required): `Lead | InProgress | ForReview | Completed | Archived`
+    - `maxRevisions` (`integer`, required, `0..99`)
+    - `category` (`string | null`, optional)
+    - `dueDate` (`string | null`, optional, `YYYY-MM-DD`)
 
-10. **`project.status.changed`** (`ProjectService`)
+11. **`project.record.updated`** (`ProjectService`)
+    - `projectId` (`integer`, required)
+    - `clientId` (`integer`, required)
+    - `title` (`string`, required)
+    - `status` (`string`, required): `Lead | InProgress | ForReview | Completed | Archived`
+    - `maxRevisions` (`integer`, required, `0..99`)
+    - `category` (`string | null`, optional)
+    - `dueDate` (`string | null`, optional, `YYYY-MM-DD`)
+
+12. **`project.status.changed`** (`ProjectService`)
     - `projectId` (`integer`, required)
     - `previousStatus` (`string`, required): `Lead | InProgress | ForReview | Completed | Archived`
     - `newStatus` (`string`, required): `Lead | InProgress | ForReview | Completed | Archived`
     - `projectTitle` (`string`, optional)
 
-11. **`project.revision.logged`** (`ProjectService`)
+13. **`project.revision.logged`** (`ProjectService`)
     - `projectId` (`integer`, required)
     - `revisionsUsed` (`integer`, required, `>= 1`)
     - `maxRevisions` (`integer`, required, `0..99`)
     - `isOverLimit` (`boolean`, required): `true` when post-increment `revisionsUsed > maxRevisions`.
     - `projectTitle` (`string`, optional)
 
-12. **`project.revision.limit_exceeded`** (`ProjectService`)
+14. **`project.revision.limit_exceeded`** (`ProjectService`)
     - `projectId` (`integer`, required)
     - `projectTitle` (`string`, required)
     - `clientId` (`integer`, required)
     - `revisionsUsed` (`integer`, required, strictly `> maxRevisions`)
     - `maxRevisions` (`integer`, required, `0..99`)
 
-13. **`project.deliverable.toggled`** (`ProjectService`)
+15. **`project.deliverable.created`** (`ProjectService`)
+    - `deliverableId` (`integer`, required)
+    - `projectId` (`integer`, required)
+    - `title` (`string`, required)
+    - `isCompleted` (`boolean`, required, `false`)
+
+16. **`project.deliverable.toggled`** (`ProjectService`)
     - `deliverableId` (`integer`, required)
     - `projectId` (`integer`, required)
     - `isCompleted` (`boolean`, required)
     - `title` (`string`, optional)
 
-14. **`project.deliverable.deleted`** (`ProjectService` — **Stage 2**)
+17. **`project.deliverable.deleted`** (`ProjectService` — **Stage 2**)
     - `deliverableId` (`integer`, required)
     - `projectId` (`integer`, required)
     - `title` (`string`, required)
 
 ### Invoice, Payment & PDF Events
 
-15. **`invoice.record.created`** (`InvoiceService`)
+18. **`invoice.record.created`** (`InvoiceService`)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required, `^INV-\d{4}-\d{3,}$`)
     - `clientId` (`integer`, required)
@@ -145,7 +171,16 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
     - `dueDate` (`string`, required, `YYYY-MM-DD`)
     - `projectId` (`integer | null`, optional)
 
-16. **`invoice.status.issued`** (`InvoiceService`)
+19. **`invoice.record.updated`** (`InvoiceService`)
+    - `invoiceId` (`integer`, required)
+    - `invoiceNumber` (`string`, required, `^INV-\d{4}-\d{3,}$`)
+    - `clientId` (`integer`, required)
+    - `status` (`string`, required): `Draft | Unpaid | Overdue`
+    - `totalAmount` (`number`, required, `>= 0`)
+    - `dueDate` (`string`, required, `YYYY-MM-DD`)
+    - `projectId` (`integer | null`, optional)
+
+20. **`invoice.status.issued`** (`InvoiceService`)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
     - `previousStatus` (`string`, required, `"Draft"`)
@@ -153,14 +188,14 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
     - `totalAmount` (`number`, required, `> 0`)
     - `dueDate` (`string`, optional, `YYYY-MM-DD`)
 
-17. **`invoice.status.voided`** (`InvoiceService` — **Stage 2**)
+21. **`invoice.status.voided`** (`InvoiceService` — **Stage 2**)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
     - `previousStatus` (`string`, required): `Draft | Unpaid | Overdue`
     - `newStatus` (`string`, required, `"Void"`)
     - `reason` (`string | null`, optional, max 200 chars; persisted on `Invoice.voidReason`)
 
-18. **`invoice.status.overdue_detected`** (`InvoiceService`)
+22. **`invoice.status.overdue_detected`** (`InvoiceService`)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
     - `clientId` (`integer`, required)
@@ -169,7 +204,7 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
     - `status` (`string`, optional): `Overdue | Partial`
     - `detectedOnDate` (`string`, optional, `YYYY-MM-DD`)
 
-19. **`invoice.payment.recorded`** (`InvoiceService`)
+23. **`invoice.payment.recorded`** (`InvoiceService`)
     - `paymentId` (`integer`, required)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
@@ -182,23 +217,23 @@ All monetary payload fields use rounded 2-decimal `number` values (`MidpointRoun
     - `paymentDate` (`string`, optional, `YYYY-MM-DD`)
     - `totalAmountPaid` (`number`, optional, `> 0`)
 
-20. **`invoice.status.paid_in_full`** (`InvoiceService`)
+24. **`invoice.status.paid_in_full`** (`InvoiceService`)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
     - `totalAmount` (`number`, required, `> 0`)
     - `paidAtDate` (`string`, required, `YYYY-MM-DD`)
     - `clientId` (`integer`, optional)
 
-21. **`invoice.pdf.exported`** (`PdfExportService`)
+25. **`invoice.pdf.exported`** (`PdfExportService`)
     - `invoiceId` (`integer`, required)
     - `invoiceNumber` (`string`, required)
     - `outputPath` (`string`, required): Destination `.pdf` file path.
     - `bytesWritten` (`integer`, required, `>= 0`): Exported PDF file size in bytes.
 
 ## `IEventBus` (`InMemoryEventBus`) Semantics & WinForms Thread Safety
-- **Synchronous Post-Commit FIFO Ordering:** Services stage events during a write operation and publish them via `IEventBus` (`InMemoryEventBus`) **only after** the SQLite transaction commits successfully, preserving strict FIFO emission order (e.g., `invoice.payment.recorded` precedes `invoice.status.paid_in_full`; `project.revision.logged` precedes `project.revision.limit_exceeded`).
+- **Synchronous Post-Commit FIFO Ordering:** Services stage events during a write operation and publish them via `IEventBus` (`InMemoryEventBus`) **only after** the SQLite transaction commits successfully, preserving strict FIFO emission order (e.g., `invoice.record.updated` precedes `invoice.status.issued`; `invoice.payment.recorded` precedes `invoice.status.paid_in_full`; `project.revision.logged` precedes `project.revision.limit_exceeded`).
 - **Exception Isolation:** `InMemoryEventBus` invokes each matching subscriber inside an isolated `try/catch`. Subscriber failures are recorded via `AppLogger` without rolling back the committed database transaction or preventing subsequent subscribers from running (and `AppLogger` suppresses recursive re-publication if a `system.error.logged` handler itself throws).
-- **Per-Invoice/Day Overdue Deduplication:** `InvoiceService` emits `invoice.status.overdue_detected` at most once per `invoiceId` per local calendar day (`YYYY-MM-DD`) across startup checks and `DashboardView` refreshes.
+- **Per-Invoice/Day Overdue Deduplication (`RefreshOverdueStatuses()` & `Invoices.LastOverdueAlertDate`):** `IInvoiceService.RefreshOverdueStatuses()` (invoked on startup, at local midnight/refresh, and before dashboard summaries) transitions past-due `Unpaid` invoices to `Overdue` and flags past-due `Partial` invoices with `isOverdue = true` (retaining `Status = Partial`), emitting `invoice.status.overdue_detected` at most once per `(invoiceId, localDate)` persisted via `Invoices.LastOverdueAlertDate` (`YYYY-MM-DD`) across app restarts.
 - **WinForms Thread-Safety & Cleanup Rule:** Every subscribed `Form` or `UserControl` must marshal UI updates via `InvokeRequired` / `BeginInvoke` and dispose its `IDisposable` subscriptions inside `OnHandleDestroyed` / `Dispose`.
 
 ## Related Documents

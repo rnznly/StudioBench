@@ -8,7 +8,7 @@ namespace StudioBench.Services;
 /// </summary>
 public sealed class AppBootstrapService : IAppBootstrapService
 {
-    private const string DefaultContractVersion = "1.0.2-stage1";
+    private const string DefaultContractVersion = "1.0.3-stage1";
     private const string DefaultTargetFramework = "net8.0-windows";
 
     private readonly string _localDataDirectory;
@@ -20,7 +20,8 @@ public sealed class AppBootstrapService : IAppBootstrapService
         string? localDataDirectory = null,
         string? baseDirectory = null,
         bool isEventBusRegistered = false,
-        bool isP2BBackendWired = false)
+        bool isP2BBackendWired = false,
+        IEventBus? eventBus = null)
     {
         _localDataDirectory = string.IsNullOrWhiteSpace(localDataDirectory)
             ? Path.Combine(
@@ -32,7 +33,7 @@ public sealed class AppBootstrapService : IAppBootstrapService
             ? AppContext.BaseDirectory
             : baseDirectory;
 
-        _isEventBusRegistered = isEventBusRegistered;
+        _isEventBusRegistered = isEventBusRegistered || eventBus is not null;
         _isP2BBackendWired = isP2BBackendWired;
     }
 
@@ -65,25 +66,16 @@ public sealed class AppBootstrapService : IAppBootstrapService
         try
         {
             Directory.CreateDirectory(_localDataDirectory);
-            var probePath = Path.Combine(_localDataDirectory, $".scaffold-probe-{Guid.NewGuid():N}.tmp");
-
-            try
-            {
-                File.WriteAllText(probePath, "StudioBench P2A scaffold write probe");
-                dataDirectoryReady = true;
-                loggerWritable = true;
-            }
-            finally
-            {
-                if (File.Exists(probePath))
-                {
-                    File.Delete(probePath);
-                }
-            }
+            var logPath = Path.Combine(_localDataDirectory, "app.log");
+            using var logStream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            dataDirectoryReady = true;
+            loggerWritable = logStream.CanWrite;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
-            return ServiceResult<ScaffoldCheckResult>.Fail(ErrorCodes.StorageIo, ex.Message);
+            return ServiceResult<ScaffoldCheckResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Local application data directory or log file is not writable.");
         }
 
         var schemaSqlPath = Path.Combine(_baseDirectory, "Data", "schema.sql");

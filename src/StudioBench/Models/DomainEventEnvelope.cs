@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace StudioBench.Models;
 
 /// <summary>
@@ -15,6 +17,7 @@ public sealed class DomainEventEnvelope
 
     public string Source { get; set; } = string.Empty;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? CorrelationId { get; set; }
 
     public IReadOnlyDictionary<string, object?> Payload { get; set; } = new Dictionary<string, object?>();

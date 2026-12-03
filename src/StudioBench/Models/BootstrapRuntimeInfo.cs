@@ -7,7 +7,7 @@ public sealed class BootstrapRuntimeInfo
 {
     public string AppName { get; set; } = "StudioBench";
 
-    public string ContractVersion { get; set; } = "1.0.2-stage1";
+    public string ContractVersion { get; set; } = "1.0.3-stage1";
 
     public string TargetFramework { get; set; } = "net8.0-windows";
 

@@ -35,5 +35,7 @@ public sealed class Client
 
     public bool IsArchived { get; set; }
 
+    public int ActiveProjectsCount { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

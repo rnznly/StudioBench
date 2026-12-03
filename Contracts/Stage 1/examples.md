@@ -3,7 +3,7 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE1-EXAMPLES` |
-| **Contract Version** | `1.0.2-stage1` |
+| **Contract Version** | `1.0.3-stage1` |
 | **Working Project** | `StudioBench` |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
@@ -43,6 +43,7 @@ Concrete JSON examples aligned with [[Contracts/Stage 1/openapi|openapi.md]], `o
   "dueDate": "2026-12-14",
   "status": "Unpaid",
   "totalAmount": 12000.00,
+  "currencySymbol": "₱",
   "amountPaid": 0.00,
   "remainingBalance": 12000.00,
   "isOverdue": false,
@@ -104,7 +105,7 @@ Concrete JSON examples aligned with [[Contracts/Stage 1/openapi|openapi.md]], `o
 }
 ```
 
-## 5. Event Example — Draft Invoice Issued
+## 5. Event Example — Separate Draft Invoice Issued (`invoiceId: 28`)
 ```json
 {
   "eventId": "4d11ab92-71c0-4e82-9a10-223344556677",
@@ -112,17 +113,18 @@ Concrete JSON examples aligned with [[Contracts/Stage 1/openapi|openapi.md]], `o
   "schemaVersion": "1.0",
   "occurredAt": "2026-11-30T04:05:00Z",
   "source": "InvoiceService",
+  "correlationId": null,
   "payload": {
-    "invoiceId": 27,
-    "invoiceNumber": "INV-2026-027",
+    "invoiceId": 28,
+    "invoiceNumber": "INV-2026-028",
     "previousStatus": "Draft",
     "newStatus": "Unpaid",
-    "totalAmount": 12000.00
+    "totalAmount": 7500.00
   }
 }
 ```
 
-## 6. Event Example — Payment Recorded
+## 6. Event Example — Payment Recorded (`invoiceId: 27`)
 ```json
 {
   "eventId": "c7e9a211-90ab-4def-8123-9876543210fe",
@@ -141,6 +143,60 @@ Concrete JSON examples aligned with [[Contracts/Stage 1/openapi|openapi.md]], `o
     "paymentMethod": "EWallet",
     "referenceNo": "GC-9084122"
   }
+}
+```
+
+## 7. Studio Profile Update Request & Response (`PUT /studio/profile`)
+**Request (`UpdateStudioProfileRequest`):**
+```json
+{
+  "studioName": "Kamunggay Creative",
+  "ownerName": "Reenznly Cruz",
+  "email": "studio@kamunggay.local",
+  "phone": "+63 917 555 0198",
+  "logoPath": "%LocalAppData%\\StudioBench\\assets\\studio-logo.png",
+  "paymentInstructions": "GCash 0917-555-0198 (Reenznly C.)",
+  "currencySymbol": "₱"
+}
+```
+
+**Response (`200 StudioProfile`):**
+```json
+{
+  "id": 1,
+  "studioName": "Kamunggay Creative",
+  "ownerName": "Reenznly Cruz",
+  "email": "studio@kamunggay.local",
+  "phone": "+63 917 555 0198",
+  "logoPath": "%LocalAppData%\\StudioBench\\assets\\studio-logo.png",
+  "paymentInstructions": "GCash 0917-555-0198 (Reenznly C.)",
+  "currencySymbol": "₱",
+  "isConfigured": true
+}
+```
+
+## 8. Client Record & Export Result Examples
+**Client (`200 Client` with `activeProjectsCount`):**
+```json
+{
+  "id": 4,
+  "fullName": "Mateo Santos",
+  "companyName": "Luna Roasters PH",
+  "email": "mateo@lunaroasters.local",
+  "phone": "+63 917 555 0112",
+  "notes": "Prefers monochrome brand decks.",
+  "isArchived": false,
+  "activeProjectsCount": 2,
+  "createdAt": "2026-11-15T08:30:00Z"
+}
+```
+
+**Export Result (`200 ExportResult` from `POST /studio/backup` or `POST /invoices/{invoiceId}/export-pdf`):**
+```json
+{
+  "outputPath": "%USERPROFILE%\\Documents\\StudioBench-Backups\\studio-2026-11-30.db",
+  "bytesWritten": 131072,
+  "rowCount": null
 }
 ```
 

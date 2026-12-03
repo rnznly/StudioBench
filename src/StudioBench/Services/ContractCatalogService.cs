@@ -28,7 +28,7 @@ public sealed class ContractCatalogService : IContractCatalogService
     {
         var catalog = new ContractCatalog
         {
-            ContractVersion = "1.0.2-stage1",
+            ContractVersion = "1.0.3-stage1",
             EventEnvelopeSchemaVersion = "1.0",
             ErrorCodes = StudioBench.Contracts.ErrorCodes.All,
             ValidationRuleCodes = StudioBench.Contracts.ValidationRuleCodes.All,
