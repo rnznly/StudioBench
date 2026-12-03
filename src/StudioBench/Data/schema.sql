@@ -1,0 +1,1 @@
+-- StudioBench P2A placeholder. Full SQLite DDL and initial seed are implemented in P2B.
