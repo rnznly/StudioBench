@@ -1,0 +1,222 @@
+# Project Proposal: StudioBench — Offline Freelancer & Creative Studio Workspace
+
+## Project Overview
+
+| Field                                  | Details                                                                                |
+| :------------------------------------- | :------------------------------------------------------------------------------------- |
+| **Working Title**                      | **StudioBench**                                                                        |
+| **Project Track**                      | Track B — Startup / Original Innovation                                                |
+| **Platform**                           | Windows Desktop Application (Windows Forms, .NET 8 C#)                                 |
+| **Visual Design System**               | CodeAnastasya Minimal ([[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]])         |
+| **Database**                           | Embedded SQLite (`Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA user_version;`) |
+| **Installer & Release**                | Inno Setup (`StudioBench-Setup-v1.0.0.exe`) published via GitHub Releases              |
+| **Source Code and Documentation Repo** | `StudioBench` (`https://github.com/rnznly/StudioBench`)                               |
+| **Team Size**                          | 3 Members (`Reenznly`, `Sam`, and `Efren`, with QA & Documentation led by `Efren`)     |
+
+---
+
+## Core Problem Statement
+
+Independent creative freelancers—such as graphic designers, video editors, web developers, and student creatives—commonly manage client communications, project deadlines, revision requests, and payment records across disconnected chat threads, folders, and spreadsheets. This fragmented workflow causes missed deliverables, untracked revision creep, and delayed or forgotten client payments.
+
+Existing cloud-based project management and invoicing platforms require recurring monthly subscriptions and stable internet access, which creates unnecessary friction for solo creatives working locally on Windows laptops. **StudioBench** solves this by providing a fast, 100% offline Windows Forms workspace that unifies client management, project and revision tracking, and monochrome studio-branded PDF invoicing in a single zero-configuration desktop app.
+
+## Target User Persona (Track B Requirement)
+
+- **Persona Role:** Independent Creative Freelancer / Solo Studio Owner
+- **Typical Disciplines:** Graphic design, video editing, illustration, photography, UI/UX, or freelance web development
+- **Workload Profile:** Manages 3–15 active or recurring clients simultaneously on a Windows laptop or desktop
+- **Key Frustrations:**
+  - Paying monthly SaaS fees for bloated team tools they only use 20% of
+  - Losing track of how many free revisions a client has already used
+  - Manually editing Word or Canva templates every time an invoice needs to be sent
+  - Being locked out of project data when working offline or on unreliable Wi-Fi
+- **Primary Goals:**
+  - See active deadlines, unpaid balances, and overdue invoices immediately on launch
+  - Enforce revision limits and deliverable checklists per project
+  - Export clean, professional, monochrome studio-branded PDF invoices in one click ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]])
+
+## Core Features & Functional Modules
+
+### 1. Dashboard Overview
+- **KPI Summary Cards:** Active Projects (`InProgress` and `ForReview`), Pending Deliverables, Total Unpaid Balance (excluding `Void`), and Overdue Invoices count (excluding `Void`).
+- **Action Queues:** Upcoming Deadlines (next 7 local days) and Overdue Invoices list with quick-jump navigation.
+- **Quick Actions:** One-click shortcuts to create a new Client, Project, or Invoice.
+
+### 2. Client Directory (Mini-CRM)
+- Add, edit, live-search, soft-archive, and unarchive (`IsArchived`) client records (name, business/organization, email, phone, notes).
+- View a client's complete history of active/past projects and total billed vs. paid amounts (excluding `Void` invoices) on a single detail view.
+
+### 3. Projects, Deliverables & Revision Tracker
+- Track project metadata: title, linked client, category, status (`Lead`, `InProgress`, `ForReview`, `Completed`, `Archived`), deadline (`DueDate`), and agreed project fee (`AgreedRate`).
+- **Deliverable Checklist:** Add line-item tasks/deliverables per project and check them off as work progresses.
+- **Revision Counter:** Track `RevisionsUsed` against `MaxRevisions` (default `3`). Clicking `+1 Revision` remains permitted when pre-increment `RevisionsUsed >= MaxRevisions`, and triggers `project.revision.limit_exceeded` plus an inverted monochrome `! LIMIT EXCEEDED` badge with pulsing status dot ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]) whenever post-increment `RevisionsUsed > MaxRevisions`.
+
+### 4. Invoicing, Payments & Branded PDF Export
+- Auto-generated sequential invoice numbers (e.g., `INV-2026-001` following `INV-YYYY-NNN`), issue date, due date, and status (`Draft`, `Unpaid`, `Partial`, `Paid`, `Overdue`, `Void` with optional `VoidReason` up to 200 chars).
+- Dynamic line items (description, quantity, unit price, automatic `decimal` `MidpointRounding.AwayFromZero` total calculation).
+- **Payment Logging:** Record full or partial payments (date, amount, method such as Cash, Bank Transfer, or E-Wallet, and reference number) to automatically recalculate remaining balances while blocking overpayments.
+- **Voiding & Revenue Export:** Void unpaid `Draft`, `Unpaid`, or `Overdue` invoices (`AmountPaid == 0.00`), and export date-filtered revenue CSVs with OWASP formula neutralization.
+- **One-Click PDF Export:** Generate clean, print-ready Light-theme A4 monochrome studio-branded PDF invoices using QuestPDF ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]) featuring the freelancer's studio logo, contact details, default currency (`₱`), and payment instructions.
+
+### 5. Studio Profile, Local Backup & Diagnostics
+- Configure freelancer/studio name, owner name, logo image path, contact info, default currency symbol (`₱`), invoice payment footer, and UI theme (`System` / `Light` / `Dark`).
+- **Local Backup & Restore:** One-click online SQLite backup (`SqliteConnection.BackupDatabase`) to a user-selected folder (or USB drive) and integrity-checked restore (`PRAGMA integrity_check`, 7 core tables, `PRAGMA user_version` check, and active connection disposal).
+- **Operational Readiness (Stages 3–4):** First-launch verification, redacted diagnostics bundle export, schema migration runner (`SchemaMigrations`), demo seed, and release manifest validation.
+
+## Database Architecture & Zero-Setup Rule
+
+To strictly satisfy the **Critical Rule** (automatic database installation and configuration alongside the application without manual database setup), **StudioBench** uses an embedded **SQLite** database initialized automatically via raw `Microsoft.Data.Sqlite` and `Data/schema.sql` (no ORM).
+
+### Automatic Initialization Flow
+1. On every startup, `DatabaseInitializer.Initialize()` checks for `%LocalAppData%\StudioBench\studio.db`.
+2. Storing the database in `%LocalAppData%` avoids Windows UAC write-permission errors inside `C:\Program Files`.
+3. If the directory or `.db` file does not exist, the application creates both automatically, executes `Data/schema.sql` (`CREATE TABLE IF NOT EXISTS` statements, constraints, and indexes), initializes `SchemaMigrations` (`PRAGMA user_version;`), and seeds a default `StudioProfile (Id = 1)` row (`CurrencySymbol = "₱"`).
+4. No external database server (SQL Server, MySQL, XAMPP, or LocalDB) needs to be installed or started by the user.
+
+### Entity Relationship Diagram (ERD)
+
+```mermaid
+erDiagram
+    STUDIOPROFILE {
+        int Id PK
+        string StudioName
+        string OwnerName
+        string Email
+        string Phone
+        string LogoPath
+        string PaymentInstructions
+        string CurrencySymbol
+    }
+
+    CLIENTS {
+        int Id PK
+        string FullName
+        string CompanyName
+        string Email
+        string Phone
+        string Notes
+        bool IsArchived
+        datetime CreatedAt
+    }
+
+    PROJECTS {
+        int Id PK
+        int ClientId FK
+        string Title
+        string Category
+        string Status
+        decimal AgreedRate
+        int RevisionsUsed
+        int MaxRevisions
+        date DueDate
+        datetime CreatedAt
+    }
+
+    DELIVERABLES {
+        int Id PK
+        int ProjectId FK
+        string Title
+        bool IsCompleted
+    }
+
+    INVOICES {
+        int Id PK
+        int ClientId FK
+        int ProjectId FK
+        string InvoiceNumber
+        date IssueDate
+        date DueDate
+        string Status
+        decimal TotalAmount
+        string VoidReason
+    }
+
+    INVOICEITEMS {
+        int Id PK
+        int InvoiceId FK
+        string Description
+        int Quantity
+        decimal UnitPrice
+    }
+
+    PAYMENTS {
+        int Id PK
+        int InvoiceId FK
+        decimal AmountPaid
+        date PaymentDate
+        string PaymentMethod
+        string ReferenceNo
+    }
+
+    SCHEMAMIGRATIONS {
+        int Version PK
+        string Name
+        datetime AppliedAt
+        string Checksum
+    }
+
+    CLIENTS ||--o{ PROJECTS : commissions
+    PROJECTS ||--o{ DELIVERABLES : contains
+    CLIENTS ||--o{ INVOICES : billed_to
+    PROJECTS ||--o{ INVOICES : linked_to
+    INVOICES ||--o{ INVOICEITEMS : details
+    INVOICES ||--o{ PAYMENTS : settled_by
+```
+
+## Recommended Tech Stack & Packaging
+
+| Layer | Technology | Rationale |
+| :--- | :--- | :--- |
+| **UI Framework** | .NET 8 Windows Forms (C# 12) | Required stack; styled strictly with CodeAnastasya Minimal ([[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]]) |
+| **Database Engine** | SQLite (`Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA user_version;`) | Single-file, zero-server, parameterized SQL, guaranteed offline reliability |
+| **PDF Generation** | QuestPDF (Community License) | Clean code-first Light-theme A4 layout for monochrome branded invoices |
+| **Installer** | Inno Setup 6.x | Lightweight single-click `StudioBench-Setup-v1.0.0.exe` packaging |
+| **Distribution** | GitHub Releases (`StudioBench` — `https://github.com/rnznly/StudioBench`) | Meets final release submission requirement |
+
+### Single-Click Deployment Checklist
+- Publish the Visual Studio project as a **self-contained Windows x64 build** (`dotnet publish src/StudioBench/StudioBench.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64`) so target PCs do not need a separate .NET runtime download.
+- Compile the published output folder into `StudioBench-Setup-v1.0.0.exe` using an Inno Setup `.iss` script that creates Start Menu and Desktop shortcuts.
+- Verify installation on a clean Windows machine (or VM) without Visual Studio installed: run `StudioBench-Setup-v1.0.0.exe`, launch the app, confirm `%LocalAppData%\StudioBench\studio.db` auto-creates, run first-launch verification, add a client/project/invoice, and export a PDF.
+- Upload the verified installer under **GitHub Releases** (`v1.0.0`) in `StudioBench`.
+
+## Team Structure & Unified Repository Plan
+
+### Team Roles (3 Members)
+
+| Role                                 | Assigned Member | Core Responsibilities                                                                                                                                                                                                                                               |
+| :----------------------------------- | :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Project Lead, Frontend & Backend** | `Reenznly`      | Solution architecture (`StudioBench.*`), WinForms navigation shell (`MainShellForm`, 5 module views, modals), [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] dual-theme & typography implementation, `ErrorProvider` validation, `IEventBus` UI subscriptions |
+| **Backend**                          | `Sam`           | SQLite `DatabaseInitializer`, `Data/schema.sql`, `SchemaMigrations` (`PRAGMA user_version;`), parameterized repositories & `IService` implementations, QuestPDF invoice exporter, Inno Setup script (`installer/setup.iss`), GitHub Releases (`StudioBench-Setup-v1.0.0.exe`) |
+| **Backend, QA & Documentation**      | `Efren`         | Backend support, QA test execution, boundary-value testing, PRD/TRD/SRS/ERD/wireframes/User Manual & documentation maintenance                                                                                                                                      |
+
+### Repository Structure
+
+**Unified Repository (`StudioBench` — `https://github.com/rnznly/StudioBench`)**
+- `README.md` — Project overview, build instructions, team roster (`Reenznly`, `Sam`, and `Efren`), and download link to Releases
+- `LICENSE` — Repository license
+- [[offline_freelancer_workspace_proposal|offline_freelancer_workspace_proposal.md]] — Master project proposal
+- `Docs/` — [[Docs/prd|prd.md]], [[Docs/trd|trd.md]], [[Docs/app_flow|app_flow.md]], [[Docs/backend_architecture|backend_architecture.md]], [[Docs/database_schema|database_schema.md]], [[Docs/delivery_integration_contracts|delivery_integration_contracts.md]], [[Docs/implementation_plan|implementation_plan.md]], [[Docs/mvp_delivery_scope|mvp_delivery_scope.md]], [[Docs/mvp_implementation_plan|mvp_implementation_plan.md]], and [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]
+- `Docs/` *(planned companion deliverables)* — `01-SRS/`, `02-Persona-and-Problem/`, `03-Diagrams/`, `04-Wireframes/`, `05-User-Manual/` (including `testing-and-qa-stage-2.md`, `packaging-and-installer-stage-3.md`, `release-and-deployment-stage-3.md`, `user-manual-stage-3.md`)
+- `Contracts/` — Stage 1–4 API, event, validation, example, boundary-test, and handoff contracts ([[Contracts/Stage 1/contracts_stage_1|Stage 1]], [[Contracts/Stage 2/contracts_stage_2|Stage 2]], [[Contracts/Stage 3/contracts_stage_3|Stage 3]], [[Contracts/Stage 4/contracts_stage_4|Stage 4]])
+- `src/StudioBench/` — Visual Studio `.sln`, `StudioBench.csproj`, and WinForms C# project (`Forms/`, `Data/` including `schema.sql`, `Models/`, `Contracts/`, `Services/` including `Pdf/`, `Assets/Fonts/`)
+- `tests/StudioBench.Tests/` — Unit, integration, contract, and boundary test suites
+- `installer/` — Inno Setup script (`setup.iss`) and app icon assets
+- **GitHub Releases** — Published `StudioBench-Setup-v1.0.0.exe`
+
+## Suggested Development Milestones
+
+| Phase | Target Deliverable |
+| :--- | :--- |
+| **Phase 1: Planning, Design & Contracts** | Lock `StudioBench` naming, initialize unified `StudioBench` repository, finalize [[Docs/prd\|PRD]], [[Docs/trd\|TRD]], [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]], [[Docs/database_schema\|ERD / Schema]], and Stage 1–4 Contracts ([[Contracts/Stage 1/contracts_stage_1\|Stage 1]], [[Contracts/Stage 2/contracts_stage_2\|Stage 2]], [[Contracts/Stage 3/contracts_stage_3\|Stage 3]], [[Contracts/Stage 4/contracts_stage_4\|Stage 4]]) |
+| **Phase 2: Core Backend & UI Shell** | Set up WinForms navigation shell (`MainShellForm`), `DatabaseInitializer` (`Microsoft.Data.Sqlite` + `Data/schema.sql`), `InMemoryEventBus`, `StudioProfile` + `Client` CRUD/Archive |
+| **Phase 3: Projects, Invoicing & Hardening** | Build Projects/Deliverables/Revisions module, Invoice builder, Payment logging, Invoice voiding, Backup/Restore, and Light-theme QuestPDF export |
+| **Phase 4: Dashboard, Stage 3–4 Ops & Installer** | Complete Dashboard KPIs, CSV revenue export, diagnostics bundle, `SchemaMigrations`, `StudioBench.Tests` QA, Inno Setup `StudioBench-Setup-v1.0.0.exe`, clean-PC install verification, and GitHub Release `v1.0.0` |
+
+---
+
+## Related Documents
+- **Index:** [[StudioBench Index|StudioBench Index]]
+- **Core Documentation:** [[Docs/prd|PRD]] · [[Docs/trd|TRD]] · [[Docs/app_flow|Application Flow]] · [[Docs/backend_architecture|Backend Architecture]] · [[Docs/database_schema|Database Schema]] · [[Docs/delivery_integration_contracts|Delivery & Integration Contracts]] · [[Docs/implementation_plan|Master Implementation Plan]] · [[Docs/mvp_delivery_scope|MVP Delivery Scope]] · [[Docs/mvp_implementation_plan|MVP Implementation Plan]] · [[Docs/CodeAnastasyaMinimal|CodeAnastasya Minimal Design System]]
+- **Contracts:** [[Contracts/Stage 1/contracts_stage_1|Stage 1 Contracts]] · [[Contracts/Stage 2/contracts_stage_2|Stage 2 Contracts]] · [[Contracts/Stage 3/contracts_stage_3|Stage 3 Contracts]] · [[Contracts/Stage 4/contracts_stage_4|Stage 4 Contracts]] · [[Contracts/Stage 4/boundary_tests_stage_4|Stage 4 Boundary Tests]]
+- **Original Archive:** [[Original/offline_freelancer_workspace_proposal|Original Pre-Reconciliation Snapshot]]
