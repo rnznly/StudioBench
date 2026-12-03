@@ -9,7 +9,7 @@ public interface IStudioService
 {
     ServiceResult<StudioProfile> GetProfile();
 
-    ServiceResult<StudioProfile> UpdateProfile(StudioProfile profile);
+    ServiceResult<StudioProfile> UpdateProfile(UpdateStudioProfileRequest request);
 
-    ServiceResult ExportBackup(string destinationPath);
+    ServiceResult<ExportResult> ExportBackup(string destinationPath);
 }

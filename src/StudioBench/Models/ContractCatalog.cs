@@ -5,7 +5,7 @@ namespace StudioBench.Models;
 /// </summary>
 public sealed class ContractCatalog
 {
-    public string ContractVersion { get; set; } = "1.0.2-stage1";
+    public string ContractVersion { get; set; } = "1.0.3-stage1";
 
     public string EventEnvelopeSchemaVersion { get; set; } = "1.0";
 

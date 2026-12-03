@@ -2,10 +2,15 @@
 
 ## 1. Storage & Auto-Setup Policy
 - **Engine:** Embedded SQLite (`Microsoft.Data.Sqlite` + `Data/schema.sql`; no ORM)
+- **Canonical Table Count:** Exact **8 tables** (`7` core operational tables + `SchemaMigrations`)
+- **Maintainers (Unified `StudioBench` Repo):** `Reenznly` (`@rnznly`, Project Lead, Frontend & Backend), `Sam Hambunan` (`@SamHambunan`, Backend & SQLite Layer), `Efren Pongase` (`@tuboa2`, Backend, QA & Documentation)
 - **File Location:** `%LocalAppData%\StudioBench\studio.db` (avoids read-only `C:\Program Files` UAC failures)
-- **Initialization:** `DatabaseInitializer.Initialize()` creates the directory, generates `studio.db`, executes `Data/schema.sql`, initializes `SchemaMigrations` (`PRAGMA user_version;`), and seeds `StudioProfile (Id = 1)` automatically on first launch.
-- **Integrity:** `PRAGMA foreign_keys = ON;` is enforced on every opened connection.
-- **Formatting & Precision:** `date` columns use ISO-8601 `YYYY-MM-DD`; `datetime` columns use UTC ISO-8601 timestamps; monetary columns are computed in C# `decimal` rounded to 2 decimal places (`MidpointRounding.AwayFromZero`).
+- **Initialization Contract:** `DatabaseInitializer.Initialize()` creates `%LocalAppData%\StudioBench\`, generates `studio.db` if absent, executes `Data/schema.sql` (`CREATE TABLE IF NOT EXISTS ...` and `CREATE [UNIQUE] INDEX IF NOT EXISTS ...`, plus idempotent `StudioProfile (Id = 1)` seed), and **keeps `PRAGMA user_version` strictly OUT of `Data/schema.sql`**. Inside a transaction, `DatabaseInitializer.Initialize()` reads `PRAGMA user_version;`:
+  - If `user_version == 0`: sets `PRAGMA user_version = 1;` and inserts the baseline row into `SchemaMigrations` (`Version = 1`, `Name = '001_InitialSchema'`, `AppliedAt = UtcNow`, `Checksum = 64-hex SHA-256` of `Data/schema.sql`).
+  - If `0 < user_version < currentAppVersion`: runs deterministic forward migrations sequentially after taking a pre-migration backup.
+  - If `user_version > currentAppVersion`: fails fast with an incompatible-newer-schema error instead of overwriting user data.
+- **Integrity:** `PRAGMA foreign_keys = ON;` is enforced on every opened connection. `Invoices` rows are **never hard-deleted** (unissued drafts are modified via `PUT /invoices/{invoiceId}` and issued invoices are cancelled via Stage 2 `Status = 'Void'`), allowing gap-free `INV-YYYY-NNN` generation inside `BEGIN IMMEDIATE` transactions without an extra sequence table.
+- **Formatting & Strictly C# Decimal Money Policy:** `date` columns use ISO-8601 `YYYY-MM-DD`; `datetime` columns use UTC ISO-8601 timestamps; SQLite `NUMERIC` columns hold exact decimal/real literals, so **SQLite-side `SUM(...)`, `*`, `-`, `+`, or `=` arithmetic/comparisons on money columns are strictly forbidden** (prevents IEEE-754 binary float drift). All line totals (`Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero)`), invoice totals, payment totals, remaining balances, and dashboard revenue aggregates MUST be read into C# `decimal` and summed/rounded strictly in C# (`MidpointRounding.AwayFromZero`).
 
 ## 2. Entity Relationship Diagram (ERD)
 
@@ -58,7 +63,9 @@ erDiagram
         date DueDate
         string Status
         decimal TotalAmount
+        string CurrencySymbol
         string VoidReason
+        date LastOverdueAlertDate
     }
     INVOICEITEMS {
         int Id PK
@@ -85,12 +92,15 @@ erDiagram
     CLIENTS ||--o{ PROJECTS : commissions
     PROJECTS ||--o{ DELIVERABLES : contains
     CLIENTS ||--o{ INVOICES : billed_to
-    PROJECTS ||--o{ INVOICES : linked_to
+    PROJECTS |o--o{ INVOICES : linked_to
     INVOICES ||--o{ INVOICEITEMS : details
     INVOICES ||--o{ PAYMENTS : settled_by
 ```
 
-## 3. Canonical SQLite DDL Constraints & Default Seed
+## 3. Canonical SQLite DDL Constraints & Default Seed (`Data/schema.sql`, 8 Tables + 7 Indexes)
+
+> [!IMPORTANT]
+> `PRAGMA user_version` is deliberately kept **OUT** of `Data/schema.sql`. `DatabaseInitializer.Initialize()` reads and updates `PRAGMA user_version;` and inserts the baseline `SchemaMigrations` (`Version = 1, Name = '001_InitialSchema'`) row programmatically inside a transaction only when `user_version == 0`.
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -103,7 +113,7 @@ CREATE TABLE IF NOT EXISTS StudioProfile (
     Phone               TEXT NOT NULL DEFAULT '',
     LogoPath            TEXT NOT NULL DEFAULT '',
     PaymentInstructions TEXT NOT NULL DEFAULT '',
-    CurrencySymbol      TEXT NOT NULL DEFAULT '₱'
+    CurrencySymbol      TEXT NOT NULL DEFAULT '₱' CHECK (length(trim(CurrencySymbol)) BETWEEN 1 AND 5)
 );
 
 INSERT OR IGNORE INTO StudioProfile (
@@ -144,15 +154,17 @@ CREATE TABLE IF NOT EXISTS Deliverables (
 );
 
 CREATE TABLE IF NOT EXISTS Invoices (
-    Id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    ClientId      INTEGER NOT NULL REFERENCES Clients(Id) ON DELETE RESTRICT,
-    ProjectId     INTEGER NULL REFERENCES Projects(Id) ON DELETE SET NULL,
-    InvoiceNumber TEXT NOT NULL UNIQUE,
-    IssueDate     TEXT NOT NULL,
-    DueDate       TEXT NOT NULL,
-    Status        TEXT NOT NULL DEFAULT 'Draft' CHECK (Status IN ('Draft', 'Unpaid', 'Partial', 'Paid', 'Overdue', 'Void')),
-    TotalAmount   NUMERIC NOT NULL DEFAULT 0 CHECK (TotalAmount >= 0),
-    VoidReason    TEXT NULL CHECK (VoidReason IS NULL OR length(VoidReason) <= 200),
+    Id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ClientId             INTEGER NOT NULL REFERENCES Clients(Id) ON DELETE RESTRICT,
+    ProjectId            INTEGER NULL REFERENCES Projects(Id) ON DELETE SET NULL,
+    InvoiceNumber        TEXT NOT NULL,
+    IssueDate            TEXT NOT NULL,
+    DueDate              TEXT NOT NULL,
+    Status               TEXT NOT NULL DEFAULT 'Draft' CHECK (Status IN ('Draft', 'Unpaid', 'Partial', 'Paid', 'Overdue', 'Void')),
+    TotalAmount          NUMERIC NOT NULL DEFAULT 0 CHECK (TotalAmount >= 0),
+    CurrencySymbol       TEXT NOT NULL DEFAULT '₱' CHECK (length(trim(CurrencySymbol)) BETWEEN 1 AND 5),
+    VoidReason           TEXT NULL CHECK (VoidReason IS NULL OR length(VoidReason) <= 200),
+    LastOverdueAlertDate TEXT NULL,
     CHECK (DueDate >= IssueDate)
 );
 
@@ -167,7 +179,7 @@ CREATE TABLE IF NOT EXISTS InvoiceItems (
 CREATE TABLE IF NOT EXISTS Payments (
     Id            INTEGER PRIMARY KEY AUTOINCREMENT,
     InvoiceId     INTEGER NOT NULL REFERENCES Invoices(Id) ON DELETE RESTRICT,
-    AmountPaid    NUMERIC NOT NULL CHECK (AmountPaid > 0),
+    AmountPaid    NUMERIC NOT NULL CHECK (AmountPaid > 0 AND AmountPaid <= 99999999999.99),
     PaymentDate   TEXT NOT NULL,
     PaymentMethod TEXT NOT NULL CHECK (PaymentMethod IN ('Cash', 'BankTransfer', 'EWallet', 'Check', 'Other')),
     ReferenceNo   TEXT NOT NULL DEFAULT ''
@@ -179,6 +191,14 @@ CREATE TABLE IF NOT EXISTS SchemaMigrations (
     AppliedAt TEXT NOT NULL,
     Checksum  TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS UX_Invoices_InvoiceNumber ON Invoices(InvoiceNumber);
+CREATE INDEX IF NOT EXISTS IX_Projects_ClientId ON Projects(ClientId);
+CREATE INDEX IF NOT EXISTS IX_Projects_Status_DueDate ON Projects(Status, DueDate);
+CREATE INDEX IF NOT EXISTS IX_Deliverables_ProjectId ON Deliverables(ProjectId);
+CREATE INDEX IF NOT EXISTS IX_Invoices_ClientId ON Invoices(ClientId);
+CREATE INDEX IF NOT EXISTS IX_Invoices_Status_DueDate ON Invoices(Status, DueDate);
+CREATE INDEX IF NOT EXISTS IX_Payments_InvoiceId ON Payments(InvoiceId);
 ```
 
 ## 4. Referential Integrity & Delete Rules
@@ -192,8 +212,8 @@ CREATE TABLE IF NOT EXISTS SchemaMigrations (
 | `Invoices` | `InvoiceItems` | `ON DELETE CASCADE` | Line items belong exclusively to their invoice |
 | `Invoices` | `Payments` | `ON DELETE RESTRICT` | Protects recorded payment history; unpaid invoices use `Status = 'Void'` |
 
-## 5. Performance Indexes
-- `UX_Invoices_InvoiceNumber` (`UNIQUE`) on `Invoices(InvoiceNumber)`
+## 5. Performance Indexes (Defined in `Data/schema.sql`)
+- `UX_Invoices_InvoiceNumber` (`UNIQUE`) on `Invoices(InvoiceNumber)` — explicitly named unique index (replaces inline `UNIQUE` on `Invoices.InvoiceNumber`)
 - `IX_Projects_ClientId` on `Projects(ClientId)`
 - `IX_Projects_Status_DueDate` on `Projects(Status, DueDate)`
 - `IX_Deliverables_ProjectId` on `Deliverables(ProjectId)`
@@ -202,13 +222,16 @@ CREATE TABLE IF NOT EXISTS SchemaMigrations (
 - `IX_Payments_InvoiceId` on `Payments(InvoiceId)`
 
 ## 6. Backup, Restore & Schema Evolution
-- **Backup:** Online SQLite backup via `SqliteConnection.BackupDatabase(...)` ensures zero file-lock corruption.
-- **Restore Safety Gate:**
-  1. Validates target file extension (`.db` / `.sqlite`, case-insensitive) and readability.
-  2. Executes `PRAGMA integrity_check;` on the candidate database (must return `ok`).
-  3. Verifies all **7 core data tables** (`StudioProfile`, `Clients`, `Projects`, `Deliverables`, `Invoices`, `InvoiceItems`, `Payments`) exist in `sqlite_master` and validates `PRAGMA user_version` / `SchemaMigrations` compatibility (rejecting backups from newer unsupported schema versions).
-  4. **Active Connection Disposal:** Closes/disposes all active application `SqliteConnection` instances and calls `SqliteConnection.ClearAllPools()` before swapping `studio.db` atomically (preserving a rollback backup if file replacement fails), then re-runs `DatabaseInitializer.Initialize()` and `RefreshOverdueStatuses()`.
-- **Schema Evolution (`PRAGMA user_version;` & `SchemaMigrations`):** Track integer database schema version via `PRAGMA user_version;` alongside `SchemaMigrations` (`Version` PK, `Name`, `AppliedAt`, `Checksum`) so v1.1+ updates execute deterministic forward migrations inside transactions after creating a pre-migration backup. Note that SQLite's integer `PRAGMA user_version` (`schemaVersion` in `SystemHealth` / `AppVersionInfo`) is distinct from `DomainEventEnvelope.schemaVersion` string (`"1.0"`–`"4.0"`).
+- **Backup (`ExportBackup` -> `ExportResult`):**
+  - Rejects `destinationPath` if its canonicalized path resolves to the active `studio.db` (or any live companion `-wal`/`-shm` file) to prevent self-overwrite corruption.
+  - Performs an online SQLite copy via `SqliteConnection.BackupDatabase(...)` into a temporary staging path first, then moves/replaces atomically into `destinationPath` and returns `ExportResult` (`outputPath`, `bytesWritten`, `rowCount: null`).
+- **Restore Safety Gate (`RestoreDatabase` -> `RestoreResult`):**
+  1. Validates source file extension against ECMA-262 case-insensitive pattern `\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$` and readability, then copies the candidate file to an isolated temp staging file before opening it in SQLite.
+  2. Executes `PRAGMA integrity_check;` (must return `'ok'`) AND `PRAGMA foreign_keys = ON; PRAGMA foreign_key_check;` (must return `0` rows).
+  3. Verifies all **8 canonical tables** (`StudioProfile`, `Clients`, `Projects`, `Deliverables`, `Invoices`, `InvoiceItems`, `Payments`, `SchemaMigrations`) exist in `sqlite_master` (`tableCount: 8`), verifies expected columns via `PRAGMA table_info(<table>)` (including `StudioProfile (Id = 1)` presence and `Invoices.CurrencySymbol` / `Invoices.LastOverdueAlertDate` on v1+ schemas), verifies `SchemaMigrations` integrity (`Version >= 1`, `'001_InitialSchema'`, 64-hex `Checksum`), and validates cross-table link consistency (`Invoices.ClientId == Projects.ClientId` for all rows where `Invoices.ProjectId IS NOT NULL`).
+  4. Validates `PRAGMA user_version;`: rejects uninitialized/corrupt (`<= 0`) or newer unsupported schemas (`> currentAppVersion`) with `ERR_INVALID_BACKUP_FILE`; if `0 < user_version < currentAppVersion`, runs deterministic forward migrations on the temp staging database before swapping.
+  5. **Atomic Swap & `.bak` Rollback:** Acquires the single-writer synchronization mutex, disposes active application connections, calls `SqliteConnection.ClearAllPools()`, renames the existing `studio.db` to a timestamped `.bak` rollback copy, moves the validated staging database into `%LocalAppData%\StudioBench\studio.db`, re-runs `DatabaseInitializer.Initialize()` and `IInvoiceService.RefreshOverdueStatuses()`, and **automatically restores the `.bak` file if post-swap verification fails**.
+- **Schema Evolution (`PRAGMA user_version;` & `SchemaMigrations`):** `DatabaseInitializer.Initialize()` executes `Data/schema.sql` inside an explicit transaction check without running `PRAGMA user_version` in the SQL script itself. Only when `PRAGMA user_version == 0` does `Initialize()` set `PRAGMA user_version = 1;` and insert `SchemaMigrations (Version = 1, Name = '001_InitialSchema', AppliedAt, Checksum = 64-hex SHA-256)`. Future v1.1+ updates execute deterministic forward migrations inside transactions after creating a pre-migration backup. Note that SQLite's integer `PRAGMA user_version` (`schemaVersion` in `SystemHealth` / `AppVersionInfo`) is distinct from `DomainEventEnvelope.schemaVersion` string (`"1.0"`–`"4.0"`).
 
 ---
 

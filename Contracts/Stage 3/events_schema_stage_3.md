@@ -3,12 +3,12 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE3-EVENTS-SCHEMA` |
-| **Contract Version** | `1.0.2-stage3` |
-| **Extends** | `STAGE2-EVENTS-SCHEMA` (`1.0.2-stage2`) |
+| **Contract Version** | `1.0.3-stage3` |
+| **Extends** | `STAGE2-EVENTS-SCHEMA` (`1.0.3-stage2`) |
 | **Working Project** | `StudioBench` |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published over the local in-process C# `IEventBus` (`InMemoryEventBus`) in `StudioBench` Stage 3. Includes all 21 Stage 2 events plus 3 Stage 3 release/reporting events (`24` total). Explicit `payload` field schemas for all 24 events and bus delivery semantics are defined in [[Contracts/Stage 3/events_stage_3|events_stage_3.md]].
+Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published over the local in-process C# `IEventBus` (`InMemoryEventBus`) in `StudioBench` Stage 3. Includes all 25 Stage 2 events plus 3 Stage 3 release/reporting events (`28` total). Explicit per-`eventType` `source` coupling and `payload` field schemas for all 28 events plus bus delivery semantics are defined in [[Contracts/Stage 3/events_stage_3|events_stage_3.md]].
 
 > **Note on `schemaVersion`:** `DomainEventEnvelope.schemaVersion` is the string literal `"3.0"` representing the Stage 3 event contract envelope version, distinct from the SQLite `PRAGMA user_version` integer (`schemaVersion >= 1`) exposed in `SystemHealth` and `AppVersionInfo` ([[Contracts/Stage 3/openapi_stage_3|openapi_stage_3.md]]).
 
@@ -50,13 +50,17 @@ Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published
         "client.record.created",
         "client.record.updated",
         "client.record.archived",
+        "client.record.unarchived",
         "project.record.created",
+        "project.record.updated",
         "project.status.changed",
         "project.revision.logged",
         "project.revision.limit_exceeded",
+        "project.deliverable.created",
         "project.deliverable.toggled",
         "project.deliverable.deleted",
         "invoice.record.created",
+        "invoice.record.updated",
         "invoice.status.issued",
         "invoice.status.voided",
         "invoice.status.overdue_detected",
@@ -88,12 +92,13 @@ Standardized JSON Schema (Draft 2020-12) for the `DomainEventEnvelope` published
         "InvoiceService",
         "PdfExportService",
         "ReportExportService"
-      ]
+      ],
+      "description": "Producing C# component; must match the canonical Producer mapping for eventType in events_stage_3.md."
     },
     "correlationId": {
-      "type": "string",
+      "type": ["string", "null"],
       "format": "uuid",
-      "description": "Optional ID linking a user UI action to cascading events."
+      "description": "Optional nullable ID linking a user UI action to cascading events (null values are omitted on JSON serialization when unset)."
     },
     "payload": {
       "type": "object",

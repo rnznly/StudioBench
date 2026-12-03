@@ -1,5 +1,10 @@
+using System.Drawing;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Windows.Forms;
 using StudioBench.Contracts;
+using StudioBench.Forms;
 using StudioBench.Models;
 using StudioBench.Services;
 using Xunit;
@@ -32,7 +37,7 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Contains("REQUIRED_TABLES", ValidationRuleCodes.All);
         Assert.Contains("EMPTY_DATASET", ValidationRuleCodes.All);
 
-        Assert.Equal(17, DomainEventTypes.All.Count);
+        Assert.Equal(21, DomainEventTypes.All.Count);
         Assert.Equal(6, DomainEventSources.All.Count);
         Assert.Equal(
             ["DatabaseInitializer", "StudioService", "ClientService", "ProjectService", "InvoiceService", "PdfExportService"],
@@ -40,18 +45,86 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void DomainModels_UseExpectedDefaults()
+    public void DomainModels_UseExpectedDefaultsAndConstraints()
     {
-        var envelope = new DomainEventEnvelope();
+        var envelope = new DomainEventEnvelope
+        {
+            EventId = Guid.NewGuid(),
+            EventType = DomainEventTypes.StudioProfileUpdated,
+            OccurredAt = DateTimeOffset.UtcNow,
+            Source = DomainEventSources.StudioService,
+            CorrelationId = null
+        };
         Assert.Equal("1.0", envelope.SchemaVersion);
+
+        var camelCaseOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var serializedWithoutCorrelation = JsonSerializer.Serialize(envelope, camelCaseOptions);
+        Assert.DoesNotContain("correlationId", serializedWithoutCorrelation, StringComparison.Ordinal);
+
+        envelope.CorrelationId = Guid.NewGuid();
+        var serializedWithCorrelation = JsonSerializer.Serialize(envelope, camelCaseOptions);
+        Assert.Contains("\"correlationId\"", serializedWithCorrelation, StringComparison.Ordinal);
 
         var profile = new StudioProfile();
         Assert.Equal(1, profile.Id);
         Assert.Equal("₱", profile.CurrencySymbol);
+        Assert.False(profile.IsConfigured);
+
+        profile.OwnerName = "Sam Hambunan";
+        Assert.True(profile.IsConfigured);
+
+        var profileIdSetter = typeof(StudioProfile).GetProperty(nameof(StudioProfile.Id))!.SetMethod!;
+        Assert.Contains(typeof(IsExternalInit), profileIdSetter.ReturnParameter.GetRequiredCustomModifiers());
+
+        var profileRequest = new UpdateStudioProfileRequest();
+        Assert.Equal(string.Empty, profileRequest.StudioName);
+        Assert.Equal(string.Empty, profileRequest.OwnerName);
+        Assert.Equal("₱", profileRequest.CurrencySymbol);
+
+        var exportResult = new ExportResult();
+        Assert.Equal(string.Empty, exportResult.OutputPath);
+        Assert.Equal(0L, exportResult.BytesWritten);
+        Assert.Null(exportResult.RowCount);
+
+        var client = new Client();
+        Assert.Equal(0, client.ActiveProjectsCount);
 
         var projectRequest = new CreateProjectRequest();
         Assert.Equal(ProjectStatus.Lead, projectRequest.Status);
         Assert.Equal(3, projectRequest.MaxRevisions);
+
+        var invoiceRequest = new CreateInvoiceRequest();
+        Assert.Equal(CreateInvoiceStatus.Draft, invoiceRequest.Status);
+        Assert.Equal([CreateInvoiceStatus.Draft, CreateInvoiceStatus.Unpaid], Enum.GetValues<CreateInvoiceStatus>());
+
+        var invoice = new Invoice();
+        Assert.Equal("₱", invoice.CurrencySymbol);
+
+        Assert.Equal("1.0.3-stage1", new BootstrapRuntimeInfo().ContractVersion);
+        Assert.Equal("1.0.3-stage1", new ContractCatalog().ContractVersion);
+    }
+
+    [Fact]
+    public void FrozenServiceSignatures_IncludeReconciledStage1Contracts()
+    {
+        Assert.Equal(
+            typeof(ServiceResult<StudioProfile>),
+            typeof(IStudioService).GetMethod(nameof(IStudioService.UpdateProfile), [typeof(UpdateStudioProfileRequest)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<ExportResult>),
+            typeof(IStudioService).GetMethod(nameof(IStudioService.ExportBackup), [typeof(string)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<Client>),
+            typeof(IClientService).GetMethod(nameof(IClientService.UnarchiveClient), [typeof(int)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<Invoice>),
+            typeof(IInvoiceService).GetMethod(nameof(IInvoiceService.UpdateDraftInvoice), [typeof(int), typeof(CreateInvoiceRequest)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<int>),
+            typeof(IInvoiceService).GetMethod(nameof(IInvoiceService.RefreshOverdueStatuses), Type.EmptyTypes)!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<ExportResult>),
+            typeof(IPdfExportService).GetMethod(nameof(IPdfExportService.ExportInvoicePdf), [typeof(int), typeof(string)])!.ReturnType);
     }
 
     [Theory]
@@ -73,6 +146,10 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Equal(typeof(decimal), property!.PropertyType);
     }
 
+    /// <summary>
+    /// Verifies the P2A placeholder <c>Data/schema.sql</c> copy without <c>CREATE TABLE</c> DDL;
+    /// Track B1 replaces this assertion in P2B once the 8-table + 7-index SQLite DDL lands.
+    /// </summary>
     [Fact]
     public void SchemaSqlPlaceholder_IsCopiedToOutputWithoutDdl()
     {
@@ -84,7 +161,7 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void AppBootstrapService_GetRuntimeInfo_ReturnsDefaultLocalAppDataPaths()
+    public void AppBootstrapService_GetRuntimeInfo_ReturnsDefaultLocalAppDataPathsAndReadyFontsDirectory()
     {
         var service = new AppBootstrapService();
         var result = service.GetRuntimeInfo();
@@ -97,8 +174,10 @@ public sealed class SolutionScaffoldSmokeTests
             "StudioBench");
 
         Assert.Equal("StudioBench", result.Data!.AppName);
-        Assert.Equal("1.0.2-stage1", result.Data.ContractVersion);
+        Assert.Equal("1.0.3-stage1", result.Data.ContractVersion);
         Assert.Equal("net8.0-windows", result.Data.TargetFramework);
+        Assert.True(result.Data.SchemaSqlPresent);
+        Assert.True(result.Data.FontsDirectoryReady);
         Assert.False(result.Data.IsP2BBackendWired);
         Assert.Equal(Path.Combine(expectedDataDir, "studio.db"), result.Data.DatabasePath);
         Assert.Equal(Path.Combine(expectedDataDir, "app.log"), result.Data.LogPath);
@@ -106,7 +185,7 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void AppBootstrapService_VerifyScaffold_PassesInIsolatedTempDirectory()
+    public void AppBootstrapService_VerifyScaffold_PassesInIsolatedTempDirectoryWithoutTempProbeDebris()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"studiobench-p2a-{Guid.NewGuid():N}");
         try
@@ -121,6 +200,8 @@ public sealed class SolutionScaffoldSmokeTests
             Assert.True(result.Data.SchemaSqlCopied);
             Assert.True(result.Data.LoggerWritable);
             Assert.False(result.Data.EventBusRegistered);
+            Assert.True(File.Exists(Path.Combine(tempDir, "app.log")));
+            Assert.Empty(Directory.GetFiles(tempDir, ".scaffold-probe-*"));
         }
         finally
         {
@@ -132,7 +213,40 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void ContractCatalogService_GetCatalog_ReturnsAll12FrozenInterfacesAndStage1Constants()
+    public void AppBootstrapService_VerifyScaffold_AcceptsEventBusAndSanitizesIoErrors()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"studiobench-p2a-{Guid.NewGuid():N}");
+        var blockingFile = Path.Combine(tempDir, "not-a-directory");
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+
+            var busService = new AppBootstrapService(localDataDirectory: tempDir, eventBus: new NoOpEventBus());
+            var busResult = busService.VerifyScaffold();
+            Assert.True(busResult.IsSuccess);
+            Assert.True(busResult.Data!.EventBusRegistered);
+
+            File.WriteAllText(blockingFile, "lock");
+            var failingService = new AppBootstrapService(localDataDirectory: blockingFile);
+            var failResult = failingService.VerifyScaffold();
+
+            Assert.False(failResult.IsSuccess);
+            Assert.NotNull(failResult.Error);
+            Assert.Equal(ErrorCodes.StorageIo, failResult.Error!.ErrorCode);
+            Assert.Equal("Local application data directory or log file is not writable.", failResult.Error.Message);
+            Assert.DoesNotContain(blockingFile, failResult.Error.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ContractCatalogService_GetCatalog_ReturnsAll12FrozenInterfacesAnd21Stage1Events()
     {
         var service = new ContractCatalogService();
         var result = service.GetCatalog();
@@ -141,11 +255,37 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.NotNull(result.Data);
 
         var catalog = result.Data!;
-        Assert.Equal("1.0.2-stage1", catalog.ContractVersion);
+        Assert.Equal("1.0.3-stage1", catalog.ContractVersion);
         Assert.Equal("1.0", catalog.EventEnvelopeSchemaVersion);
         Assert.Equal(ErrorCodes.All, catalog.ErrorCodes);
         Assert.Equal(ValidationRuleCodes.All, catalog.ValidationRuleCodes);
         Assert.Equal(DomainEventTypes.All, catalog.EventTypes);
+
+        var expectedEventTypes = new[]
+        {
+            "system.database.initialized",
+            "studio.profile.updated",
+            "studio.backup.created",
+            "client.record.created",
+            "client.record.updated",
+            "client.record.archived",
+            "client.record.unarchived",
+            "project.record.created",
+            "project.record.updated",
+            "project.status.changed",
+            "project.revision.logged",
+            "project.revision.limit_exceeded",
+            "project.deliverable.created",
+            "project.deliverable.toggled",
+            "invoice.record.created",
+            "invoice.record.updated",
+            "invoice.status.issued",
+            "invoice.status.overdue_detected",
+            "invoice.payment.recorded",
+            "invoice.status.paid_in_full",
+            "invoice.pdf.exported"
+        };
+        Assert.Equal(expectedEventTypes, catalog.EventTypes);
         Assert.Equal(12, catalog.ServiceInterfaces.Count);
 
         var expectedInterfaces = new[]
@@ -164,5 +304,44 @@ public sealed class SolutionScaffoldSmokeTests
             nameof(IDashboardService)
         };
         Assert.Equal(expectedInterfaces, catalog.ServiceInterfaces);
+    }
+
+    [Fact]
+    public void MainShellForm_ClampsBoundsToWorkingAreaAndConfiguresMinimumSize()
+    {
+        using var form = new MainShellForm();
+        var workingArea = Screen.FromControl(form).WorkingArea;
+
+        Assert.True(form.AutoScroll);
+        Assert.True(form.MinimumSize.Width <= workingArea.Width);
+        Assert.True(form.MinimumSize.Height <= workingArea.Height);
+        if (workingArea.Width >= 800 && workingArea.Height >= 440)
+        {
+            Assert.Equal(new Size(800, 440), form.MinimumSize);
+        }
+
+        Assert.True(workingArea.Contains(form.Bounds));
+    }
+
+    private sealed class NoOpEventBus : IEventBus
+    {
+        public void Publish(DomainEventEnvelope domainEvent)
+        {
+        }
+
+        public IDisposable Subscribe(string eventType, Action<DomainEventEnvelope> handler) =>
+            NoOpDisposable.Instance;
+
+        public IDisposable SubscribeAll(Action<DomainEventEnvelope> handler) =>
+            NoOpDisposable.Instance;
+
+        private sealed class NoOpDisposable : IDisposable
+        {
+            public static readonly NoOpDisposable Instance = new();
+
+            public void Dispose()
+            {
+            }
+        }
     }
 }

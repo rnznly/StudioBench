@@ -3,41 +3,43 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE4-OPENAPI` |
-| **Contract Version** | `1.0.2-stage4` |
-| **Extends** | `STAGE3-OPENAPI` (`1.0.2-stage3`, 34 ops) + 4 Stage 4 ops = **38 Total Operations** |
+| **Contract Version** | `1.0.3-stage4` |
+| **Extends** | `STAGE3-OPENAPI` (`1.0.3-stage3`, 36 ops) + 5 Stage 4 ops = **41 Total Operations** (`31` Paths · `29` Schemas) |
 | **Working Project** | `StudioBench` (`StudioBench.*` services over raw `Microsoft.Data.Sqlite`) |
 | **UI & Print Design Spec** | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] (adapted from `https://github.com/bryllim/bryl-minimal-design`) |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-## Stage 4 Added Operations (+4) & Inherited Response Upgrade Note
+## Stage 4 Added Operations (+5) & Unified Schema Note
 
 | Method & Path | `operationId` | C# Service Method | Purpose |
 | :--- | :--- | :--- | :--- |
-| `GET /system/migrations` | `listSchemaMigrations` | `IMigrationService.ListSchemaMigrations()` | Lists applied SQLite `PRAGMA user_version` migrations (`SchemaMigrations`) and pending count |
+| `GET /system/migrations` | `listSchemaMigrations` | `IMigrationService.ListSchemaMigrations()` | Lists applied SQLite `PRAGMA user_version` migrations (`SchemaMigrations`, baseline `'001_InitialSchema'`) and pending count |
 | `POST /system/migrations/apply` | `applyPendingMigrations` | `IMigrationService.ApplyPendingMigrations()` | Creates pre-migration `.db` backup (when `pendingCount > 0`) and runs pending migrations transactionally via `MigrationService` / `SchemaMigrationRunner` |
-| `POST /system/demo-data/seed` | `seedDemoWorkspace` | `IDemoSeedService.SeedDemoWorkspace(request)` | Populates sample defense demo records safely via `DemoSeedService` (blocks non-empty DB unless `forceReset`) |
-| `GET /system/release/manifest` | `getReleaseManifest` | `IReleaseManifestService.GetReleaseManifest()` | Returns installed release version, `StudioBench-Setup-v*.exe` filename, tag, and SHA-256 checksum |
+| `POST /system/demo-data/seed` | `seedDemoWorkspace` | `IDemoSeedService.SeedDemoWorkspace(request)` | Populates sample defense demo records safely via `DemoSeedService` (blocks non-empty DB unless `forceReset`; `forceReset: true` clears operational tables while preserving `SchemaMigrations` and `StudioProfile (Id = 1)`) |
+| `POST /system/demo-data/clear` | `clearDemoWorkspace` | `IDemoSeedService.ClearDemoWorkspace()` | Clears operational tables (`Payments`, `InvoiceItems`, `Invoices`, `Deliverables`, `Projects`, `Clients`) while preserving `SchemaMigrations` and singleton `StudioProfile (Id = 1)`; returns `ClearDemoResult` and emits `system.demo_data.cleared` |
+| `GET /system/release/manifest` | `getReleaseManifest` | `IReleaseManifestService.GetReleaseManifest()` | Returns install-time `release-manifest.json` metadata (`installedAt`, version, `StudioBench-Setup-v*.exe` filename, tag, and CI-published `.sha256` checksum written by Inno Setup) |
 
-> **Stage 4 Schema Upgrade & Version Disambiguation:** In Stage 4, `POST /studio/backup` (`exportDatabaseBackup`) and `POST /invoices/{invoiceId}/export-pdf` (`exportInvoicePdf`) upgrade their `200` responses from empty `200`s (Stages 1–3) to `ExportResult` (`outputPath`, `bytesWritten`, `rowCount`). Across this specification, integer `schemaVersion` (`SystemHealth`, `AppVersionInfo`) and `currentSchemaVersion` (`MigrationStatusResponse`) represent SQLite `PRAGMA user_version`, distinct from `DomainEventEnvelope.schemaVersion` (`"4.0"` string in [[Contracts/Stage 4/events_schema_stage_4|events_schema_stage_4.md]]).
+> **Stage 1–4 Unified Schema & Version Disambiguation:** Across Stages 1–4, `POST /studio/backup` (`exportDatabaseBackup`), `POST /invoices/{invoiceId}/export-pdf` (`exportInvoicePdf`), `POST /reports/revenue/export-csv` (`exportRevenueCsv`), and `POST /system/diagnostics/export` (`exportDiagnosticsBundle`) are unified on `ExportResult` (`outputPath`, `bytesWritten`, `rowCount`). Across this specification, integer `schemaVersion` (`minimum: 1` on `SystemHealth` and `AppVersionInfo`) and `currentSchemaVersion` (`minimum: 0` on `MigrationStatusResponse`) represent SQLite `PRAGMA user_version` (`8` total tables: `7` core + `SchemaMigrations`), distinct from `DomainEventEnvelope.schemaVersion` (`"4.0"` string in [[Contracts/Stage 4/events_schema_stage_4|events_schema_stage_4.md]]).
 
-## Canonical Stage 4 OpenAPI 3.0.3 Specification (38 Operations)
+## Canonical Stage 4 OpenAPI 3.0.3 Specification (31 Paths / 41 Operations / 29 Schemas)
 
 ```yaml
 openapi: 3.0.3
 info:
   title: StudioBench — Offline Freelancer & Creative Studio Workspace Service Contract (Stage 4 — Complete)
-  version: 1.0.2-stage4
+  version: 1.0.3-stage4
   description: >
     Complete Stage 4 local C# WinForms (StudioBench) service contract over raw Microsoft.Data.Sqlite
-    (34 Stage 3 operations + 4 Stage 4 maintenance/demo operations). Stage 4 upgrades exportDatabaseBackup
-    and exportInvoicePdf 200 responses to ExportResult and carries forward all Stage 1–3 fixes.
-    UI and QuestPDF monochrome A4 branding follow Docs/CodeAnastasyaMinimal.md.
+    (36 Stage 3 operations + 5 Stage 4 maintenance/demo operations = 41 operations across 31 paths
+    with 29 component schemas). Stages 1-4 are unified on ExportResult for export operations and carry
+    forward UpdateStudioProfileRequest, Client unarchive, Draft invoice update, decimal arithmetic,
+    and full SQLite safety checks. UI and QuestPDF monochrome A4 branding follow Docs/CodeAnastasyaMinimal.md.
 paths:
   /system/health:
     get:
       tags: [System]
       operationId: getSystemHealth
-      summary: Verify local SQLite database path, PRAGMA user_version, foreign keys, and table count
+      summary: Verify local SQLite database path, PRAGMA user_version, foreign keys, and table count (8 expected when Healthy)
       responses:
         '200':
           description: Local system health status
@@ -63,7 +65,7 @@ paths:
     get:
       tags: [System]
       operationId: getReleaseManifest
-      summary: Retrieve installed release tag, installer filename, and SHA-256 checksum (404 ERR_NOT_FOUND if embedded manifest missing)
+      summary: Retrieve install-time release manifest (installedAt, tag, installerFileName, and CI SHA-256 checksum; 404 ERR_NOT_FOUND if manifest missing)
       responses:
         '200':
           description: Release manifest metadata
@@ -78,7 +80,7 @@ paths:
     get:
       tags: [System]
       operationId: listSchemaMigrations
-      summary: List applied SQLite schema migrations (SchemaMigrations) and pending migration count
+      summary: List applied SQLite schema migrations (SchemaMigrations, baseline 001_InitialSchema) and pending migration count
       responses:
         '200':
           description: Migration status summary
@@ -113,7 +115,10 @@ paths:
     post:
       tags: [System]
       operationId: seedDemoWorkspace
-      summary: Seed sample clients, projects, deliverables, invoices, and payments for defense demo
+      summary: >
+        Seed sample clients, projects, deliverables, invoices, and payments for defense demo.
+        Rejects non-empty operational tables with 409 ERR_WORKSPACE_NOT_EMPTY unless forceReset=true
+        (which clears operational tables while preserving SchemaMigrations and singleton StudioProfile Id=1).
       requestBody:
         required: true
         content:
@@ -136,12 +141,31 @@ paths:
         '503':
           $ref: '#/components/responses/DatabaseLockedError'
 
+  /system/demo-data/clear:
+    post:
+      tags: [System]
+      operationId: clearDemoWorkspace
+      summary: >
+        Clear operational workspace records (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
+        while preserving SchemaMigrations and singleton StudioProfile (Id = 1); emits system.demo_data.cleared.
+      responses:
+        '200':
+          description: Operational workspace records cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClearDemoResult'
+        '500':
+          $ref: '#/components/responses/StorageError'
+        '503':
+          $ref: '#/components/responses/DatabaseLockedError'
+
   /system/first-launch/verify:
     post:
       tags: [System]
       operationId: verifyFirstLaunchSetup
       summary: >
-        Verify zero-manual-setup database initialization (7 tables, foreign keys, integrity check, seed).
+        Verify zero-manual-setup database initialization (8 tables: 7 core + SchemaMigrations, foreign keys, integrity check, seed).
         Returns 200 with passed=false if any check fails (suppressing system.first_launch.verified);
         returns 500 StorageError only on unhandled I/O failure.
       responses:
@@ -160,7 +184,7 @@ paths:
     post:
       tags: [System]
       operationId: exportDiagnosticsBundle
-      summary: Export sanitized SystemHealth JSON and redacted app.log to a chosen file path (.txt, .log, or .zip)
+      summary: Export sanitized SystemHealth JSON and username-redacted app.log to a chosen file path (.txt, .log, or .zip)
       requestBody:
         required: true
         content:
@@ -187,7 +211,8 @@ paths:
       operationId: exportRevenueCsv
       summary: >
         Export invoice and payment revenue summary filtered inclusively on Invoice.issueDate
-        (columns: InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes)
+        (Draft always excluded; Void excluded unless includeVoided=true; columns:
+        InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes)
         with OWASP CSV formula neutralization (' prefix on =,+,-,@,\t,\r + RFC 4180 quoting).
       requestBody:
         required: true
@@ -213,7 +238,7 @@ paths:
     get:
       tags: [Dashboard]
       operationId: getDashboardSummary
-      summary: Retrieve KPI totals (active=InProgress|ForReview, upcomingDeadlines=next 7 local days, Void excluded), and overdue invoices
+      summary: Retrieve KPI totals (active=InProgress|ForReview, upcomingDeadlines=next 7 local days, Draft & Void excluded from totals), and overdue invoices
       responses:
         '200':
           description: Dashboard summary payload
@@ -226,7 +251,7 @@ paths:
     get:
       tags: [Studio]
       operationId: getStudioProfile
-      summary: Retrieve studio branding and invoice footer settings
+      summary: Retrieve studio branding and invoice footer settings (ownerName may be empty and isConfigured=false on fresh launch)
       responses:
         '200':
           description: Studio profile record
@@ -237,13 +262,13 @@ paths:
     put:
       tags: [Studio]
       operationId: updateStudioProfile
-      summary: Update studio profile settings
+      summary: Update studio profile settings (enforces strict 2..100 ownerName & studioName via UpdateStudioProfileRequest)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StudioProfile'
+              $ref: '#/components/schemas/UpdateStudioProfileRequest'
       responses:
         '200':
           description: Updated studio profile
@@ -260,7 +285,7 @@ paths:
     post:
       tags: [Studio]
       operationId: exportDatabaseBackup
-      summary: Export a safe online copy of the local SQLite database file (Stage 4 returns ExportResult)
+      summary: Export a safe online copy of studio.db via SqliteConnection.BackupDatabase to a temp staging file before atomic move (rejects overwriting active studio.db with 422; returns ExportResult)
       requestBody:
         required: true
         content:
@@ -269,7 +294,7 @@ paths:
               type: object
               required: [destinationPath]
               properties:
-                destinationPath: { type: string, pattern: '\.(db|DB|sqlite|SQLITE)$' }
+                destinationPath: { type: string, pattern: '\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$' }
       responses:
         '200':
           description: Backup completed
@@ -288,7 +313,7 @@ paths:
     post:
       tags: [Studio]
       operationId: restoreDatabaseBackup
-      summary: Validate integrity, schema version compatibility, and all 7 required tables before restoring a local SQLite backup file
+      summary: Copy backup to temp staging, validate PRAGMA integrity_check, PRAGMA foreign_key_check, cross-table invariants, schema version compatibility, and all 8 required tables (7 core + SchemaMigrations) before swapping with automatic .bak rollback
       requestBody:
         required: true
         content:
@@ -442,6 +467,28 @@ paths:
         '503':
           $ref: '#/components/responses/DatabaseLockedError'
 
+  /clients/{clientId}/unarchive:
+    post:
+      tags: [Clients]
+      operationId: unarchiveClient
+      summary: Restore an archived client (IsArchived = false) and emit client.record.unarchived
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Client restored from archive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '503':
+          $ref: '#/components/responses/DatabaseLockedError'
+
   /projects:
     get:
       tags: [Projects]
@@ -509,7 +556,7 @@ paths:
     put:
       tags: [Projects]
       operationId: updateProject
-      summary: Update project metadata (rejects disallowed status changes with 409)
+      summary: Update project metadata and emit project.record.updated (rejects disallowed status changes with 409)
       parameters:
         - name: projectId
           in: path
@@ -620,7 +667,7 @@ paths:
     post:
       tags: [Projects]
       operationId: addDeliverable
-      summary: Add a deliverable checklist item to a project
+      summary: Add a deliverable checklist item to a project and emit project.deliverable.created
       parameters:
         - name: projectId
           in: path
@@ -724,7 +771,7 @@ paths:
     post:
       tags: [Invoices]
       operationId: createInvoice
-      summary: Create a new invoice with line items
+      summary: Create a new invoice with line items (requires Client.isArchived == false; generates gapless INV-YYYY-NNN inside BEGIN IMMEDIATE)
       requestBody:
         required: true
         content:
@@ -738,6 +785,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -762,6 +811,39 @@ paths:
                 $ref: '#/components/schemas/Invoice'
         '404':
           $ref: '#/components/responses/NotFoundError'
+    put:
+      tags: [Invoices]
+      operationId: updateDraftInvoice
+      summary: >
+        Update a Draft invoice's metadata, status (Draft or Unpaid), and line items
+        (Draft-only and requires Client.isArchived == false; rejects non-Draft or archived client with 409;
+        emits invoice.record.updated and invoice.status.issued if submitted as Unpaid).
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '200':
+          description: Draft invoice updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/DatabaseLockedError'
 
   /invoices/{invoiceId}/issue:
     post:
@@ -879,7 +961,7 @@ paths:
     post:
       tags: [Invoices]
       operationId: exportInvoicePdf
-      summary: Render a monochrome A4 branded PDF invoice via QuestPDF (Docs/CodeAnastasyaMinimal.md) to a local file path (Stage 4 returns ExportResult; rejects Draft or Void)
+      summary: Render a monochrome A4 branded PDF invoice via QuestPDF (Docs/CodeAnastasyaMinimal.md) to a local file path (returns ExportResult; rejects Draft or Void)
       parameters:
         - name: invoiceId
           in: path
@@ -893,7 +975,7 @@ paths:
               type: object
               required: [outputPath]
               properties:
-                outputPath: { type: string, pattern: '\.(pdf|PDF)$' }
+                outputPath: { type: string, pattern: '\.(?:[pP][dD][fF])$' }
       responses:
         '200':
           description: PDF exported successfully
@@ -922,10 +1004,13 @@ components:
         databasePath: { type: string }
         schemaVersion:
           type: integer
-          minimum: 0
-          description: SQLite PRAGMA user_version integer (distinct from DomainEventEnvelope.schemaVersion string).
+          minimum: 1
+          description: SQLite PRAGMA user_version integer (minimum 1 when initialized; distinct from DomainEventEnvelope.schemaVersion string).
         foreignKeysEnabled: { type: boolean }
-        tableCount: { type: integer, minimum: 0 }
+        tableCount:
+          type: integer
+          minimum: 0
+          description: Total SQLite table count (8 expected when Healthy: 7 core tables + SchemaMigrations).
 
     AppVersionInfo:
       type: object
@@ -937,13 +1022,17 @@ components:
         deploymentMode: { type: string, enum: [self-contained, framework-dependent] }
         schemaVersion:
           type: integer
-          minimum: 0
-          description: SQLite PRAGMA user_version integer (distinct from DomainEventEnvelope.schemaVersion string).
+          minimum: 1
+          description: SQLite PRAGMA user_version integer (minimum 1 when initialized; distinct from DomainEventEnvelope.schemaVersion string).
         databasePath: { type: string }
 
     ReleaseManifest:
       type: object
       required: [appVersion, installerFileName, sha256Checksum, releaseTag, installedAt]
+      description: >
+        Metadata from release-manifest.json written by Inno Setup at install time (stamping installedAt,
+        installerFileName, appVersion, releaseTag, and the CI-published .sha256 digest passed externally rather
+        than computing a self-referential hash inside the installer executable).
       properties:
         appVersion: { type: string, pattern: '^\d+\.\d+\.\d+$' }
         installerFileName: { type: string, pattern: '^StudioBench-Setup-v\d+\.\d+\.\d+\.exe$' }
@@ -956,9 +1045,9 @@ components:
       required: [version, name, appliedAt, checksum]
       properties:
         version: { type: integer, minimum: 1 }
-        name: { type: string }
+        name: { type: string, description: "Migration identifier (e.g., '001_InitialSchema')." }
         appliedAt: { type: string, format: date-time }
-        checksum: { type: string, pattern: '^[a-fA-F0-9]{12,64}$' }
+        checksum: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
 
     MigrationStatusResponse:
       type: object
@@ -967,7 +1056,7 @@ components:
         currentSchemaVersion:
           type: integer
           minimum: 0
-          description: SQLite PRAGMA user_version integer (0 if uninitialized; distinct from DomainEventEnvelope.schemaVersion string).
+          description: SQLite PRAGMA user_version integer (0 if uninitialized; 1 after baseline 001_InitialSchema; distinct from DomainEventEnvelope.schemaVersion string).
         pendingCount: { type: integer, minimum: 0 }
         appliedMigrations:
           type: array
@@ -977,6 +1066,10 @@ components:
     SeedDemoRequest:
       type: object
       required: [forceReset]
+      description: >
+        Request payload for seeding sample defense demo records. When forceReset is true,
+        operational tables (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
+        are cleared before seeding while preserving SchemaMigrations and singleton StudioProfile (Id = 1).
       properties:
         forceReset: { type: boolean, default: false }
         includeOverdueSample: { type: boolean, default: true }
@@ -990,15 +1083,28 @@ components:
         invoicesSeeded: { type: integer, minimum: 0 }
         paymentsSeeded: { type: integer, minimum: 0 }
 
+    ClearDemoResult:
+      type: object
+      required: [clientsDeleted, projectsDeleted, invoicesDeleted, paymentsDeleted]
+      description: >
+        Summary of operational records deleted by IDemoSeedService.ClearDemoWorkspace().
+        Preserves SchemaMigrations and singleton StudioProfile (Id = 1).
+      properties:
+        clientsDeleted: { type: integer, minimum: 0 }
+        projectsDeleted: { type: integer, minimum: 0 }
+        invoicesDeleted: { type: integer, minimum: 0 }
+        paymentsDeleted: { type: integer, minimum: 0 }
+
     FirstLaunchVerificationResult:
       type: object
       required: [passed, databaseFileCreated, foreignKeysEnabled, integrityCheckOk, tableCount, studioProfileSeeded]
+      description: Verifies zero-manual-setup DB readiness across all 8 required tables (7 core + SchemaMigrations).
       properties:
         passed: { type: boolean }
         databaseFileCreated: { type: boolean }
         foreignKeysEnabled: { type: boolean }
         integrityCheckOk: { type: boolean }
-        tableCount: { type: integer, minimum: 0 }
+        tableCount: { type: integer, minimum: 0, description: 'Expected 8 when passed is true (7 core + SchemaMigrations).' }
         studioProfileSeeded: { type: boolean }
 
     ExportDiagnosticsBundleRequest:
@@ -1006,9 +1112,10 @@ components:
       required: [outputPath]
       description: >
         Requests export of a sanitized diagnostics bundle containing SystemHealth JSON
-        (no PII or client records) and a redacted app.log excerpt in .txt/.log or .zip format.
+        (no PII or client records) and a redacted app.log excerpt with %USERPROFILE% and %LocalAppData%
+        username segments stripped (no raw C:\Users\<username> leaks) in .txt, .log, or .zip format.
       properties:
-        outputPath: { type: string, pattern: '\.(txt|TXT|log|LOG|zip|ZIP)$' }
+        outputPath: { type: string, pattern: '\.(?:[tT][xX][tT]|[lL][oO][gG]|[zZ][iI][pP])$' }
 
     ExportResult:
       type: object
@@ -1022,36 +1129,55 @@ components:
       type: object
       required: [fromDate, toDate, outputPath]
       description: >
-        Inclusive date filter on Invoice.issueDate. Exports columns
-        InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes
-        with OWASP CSV formula neutralization (' prefix on =,+,-,@,\t,\r + RFC 4180 quoting).
+        Inclusive date filter on Invoice.issueDate (Draft invoices always excluded; Void invoices excluded
+        unless includeVoided=true). Exports columns InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,
+        Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes with OWASP CSV formula neutralization
+        (' prefix on =,+,-,@,\t,\r + RFC 4180 quoting).
       properties:
         fromDate: { type: string, format: date }
         toDate: { type: string, format: date }
-        outputPath: { type: string, pattern: '\.(csv|CSV)$' }
+        outputPath: { type: string, pattern: '\.(?:[cC][sS][vV])$' }
         includeVoided: { type: boolean, default: false }
 
     RestoreDatabaseRequest:
       type: object
       required: [sourceBackupPath]
       properties:
-        sourceBackupPath: { type: string, pattern: '\.(db|DB|sqlite|SQLITE)$' }
+        sourceBackupPath: { type: string, pattern: '\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$' }
 
-    StudioProfile:
+    UpdateStudioProfileRequest:
       type: object
       required: [studioName, ownerName, currencySymbol]
       description: >
-        Studio branding and invoice footer settings aligned with Docs/CodeAnastasyaMinimal.md.
-        Missing logoPath files on disk fall back gracefully to a text-only header in UI and QuestPDF.
+        Strict write payload for PUT /studio/profile. While GET /studio/profile returns StudioProfile
+        with empty ownerName ('') and isConfigured: false on first launch, saving settings requires
+        both studioName and ownerName to be 2..100 characters after trimming.
       properties:
-        id: { type: integer, readOnly: true }
         studioName: { type: string, minLength: 2, maxLength: 100 }
         ownerName: { type: string, minLength: 2, maxLength: 100 }
         email: { type: string, format: email, maxLength: 150, nullable: true }
         phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
-        logoPath: { type: string, pattern: '\.(png|PNG|jpg|JPG|jpeg|JPEG)$', nullable: true }
+        logoPath: { type: string, pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$', nullable: true }
         paymentInstructions: { type: string, maxLength: 500, nullable: true }
         currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+
+    StudioProfile:
+      type: object
+      required: [id, studioName, ownerName, currencySymbol, isConfigured]
+      description: >
+        Studio branding and invoice footer settings aligned with Docs/CodeAnastasyaMinimal.md.
+        On fresh database initialization, ownerName is empty ('') and isConfigured is false until saved.
+        Missing or unreadable logoPath files on disk fall back gracefully to a text-only header in UI and QuestPDF.
+      properties:
+        id: { type: integer, default: 1, readOnly: true }
+        studioName: { type: string, minLength: 2, maxLength: 100 }
+        ownerName: { type: string, minLength: 0, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 150, nullable: true }
+        phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
+        logoPath: { type: string, pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$', nullable: true }
+        paymentInstructions: { type: string, maxLength: 500, nullable: true }
+        currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+        isConfigured: { type: boolean, readOnly: true }
 
     CreateClientRequest:
       type: object
@@ -1067,25 +1193,33 @@ components:
       allOf:
         - $ref: '#/components/schemas/CreateClientRequest'
         - type: object
-          required: [id, isArchived, createdAt]
+          required: [id, isArchived, activeProjectsCount, createdAt]
           properties:
             id: { type: integer }
             isArchived: { type: boolean }
+            activeProjectsCount:
+              type: integer
+              minimum: 0
+              default: 0
+              readOnly: true
+              description: Count of linked Projects with Status IN (InProgress, ForReview).
             createdAt: { type: string, format: date-time }
 
     ClientFinancialSummary:
       type: object
       required: [clientId, fullName, totalProjectsCount, activeProjectsCount, totalBilledAmount, totalPaidAmount, totalUnpaidBalance]
-      description: Aggregated client counts and monetary totals (Void invoices excluded from all totals).
+      description: >
+        Aggregated client counts and C# decimal (MidpointRounding.AwayFromZero) monetary totals
+        (Draft and Void invoices excluded from all billed, paid, and unpaid totals).
       properties:
         clientId: { type: integer }
         fullName: { type: string }
         companyName: { type: string, nullable: true }
         totalProjectsCount: { type: integer, minimum: 0 }
         activeProjectsCount: { type: integer, minimum: 0 }
-        totalBilledAmount: { type: number, minimum: 0 }
-        totalPaidAmount: { type: number, minimum: 0 }
-        totalUnpaidBalance: { type: number, minimum: 0 }
+        totalBilledAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalPaidAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalUnpaidBalance: { type: number, minimum: 0, multipleOf: 0.01 }
 
     CreateProjectRequest:
       type: object
@@ -1098,7 +1232,7 @@ components:
           type: string
           enum: [Lead, InProgress, ForReview, Completed, Archived]
           default: Lead
-        agreedRate: { type: number, minimum: 0, maximum: 9999999.99 }
+        agreedRate: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
         maxRevisions: { type: integer, minimum: 0, maximum: 99, default: 3 }
         dueDate: { type: string, format: date, nullable: true }
 
@@ -1127,7 +1261,7 @@ components:
       properties:
         description: { type: string, minLength: 2, maxLength: 200 }
         quantity: { type: integer, minimum: 1, maximum: 9999 }
-        unitPrice: { type: number, minimum: 0, maximum: 9999999.99 }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
 
     InvoiceItem:
       allOf:
@@ -1136,11 +1270,12 @@ components:
           required: [id, lineTotal]
           properties:
             id: { type: integer }
-            lineTotal: { type: number, minimum: 0 }
+            lineTotal: { type: number, minimum: 0, multipleOf: 0.01 }
 
     CreateInvoiceRequest:
       type: object
       required: [clientId, issueDate, dueDate, status, items]
+      description: Request payload for creating an invoice or updating an existing Draft invoice (requires Client.isArchived == false).
       properties:
         clientId: { type: integer }
         projectId: { type: integer, nullable: true }
@@ -1149,6 +1284,7 @@ components:
         status:
           type: string
           enum: [Draft, Unpaid]
+          default: Draft
         items:
           type: array
           minItems: 1
@@ -1157,7 +1293,7 @@ components:
 
     Invoice:
       type: object
-      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, amountPaid, remainingBalance, isOverdue, items]
+      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, amountPaid, remainingBalance, isOverdue, currencySymbol, items]
       properties:
         id: { type: integer }
         invoiceNumber: { type: string, pattern: '^INV-\d{4}-\d{3,}$' }
@@ -1169,10 +1305,11 @@ components:
           type: string
           enum: [Draft, Unpaid, Partial, Paid, Overdue, Void]
         voidReason: { type: string, maxLength: 200, nullable: true }
-        totalAmount: { type: number, minimum: 0 }
-        amountPaid: { type: number, minimum: 0 }
-        remainingBalance: { type: number, minimum: 0 }
+        totalAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
+        remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }
+        currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱', readOnly: true }
         items:
           type: array
           items:
@@ -1182,7 +1319,12 @@ components:
       type: object
       required: [amountPaid, paymentDate, paymentMethod]
       properties:
-        amountPaid: { type: number, exclusiveMinimum: 0, maximum: 9999999.99 }
+        amountPaid:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 99999999999.99
+          multipleOf: 0.01
         paymentDate: { type: string, format: date }
         paymentMethod:
           type: string
@@ -1202,12 +1344,13 @@ components:
       type: object
       required: [activeProjectsCount, pendingDeliverablesCount, totalUnpaidAmount, overdueInvoicesCount, upcomingDeadlines, overdueInvoices]
       description: >
-        Dashboard summary metrics (activeProjectsCount = InProgress|ForReview;
-        upcomingDeadlines = InProgress|ForReview within next 7 local days; Void invoices excluded).
+        Dashboard summary metrics calculated via C# decimal (activeProjectsCount = InProgress|ForReview;
+        upcomingDeadlines = InProgress|ForReview within next 7 local days; Draft and Void invoices
+        excluded from totalUnpaidAmount).
       properties:
         activeProjectsCount: { type: integer, minimum: 0 }
         pendingDeliverablesCount: { type: integer, minimum: 0 }
-        totalUnpaidAmount: { type: number, minimum: 0 }
+        totalUnpaidAmount: { type: number, minimum: 0, multipleOf: 0.01 }
         overdueInvoicesCount: { type: integer, minimum: 0 }
         upcomingDeadlines:
           type: array
@@ -1224,11 +1367,14 @@ components:
       properties:
         errorCode:
           type: string
+          description: >
+            Standardized error code (ERR_ENTITY_INUSE is [Reserved — SQLite ON DELETE RESTRICT safety guard;
+            entity lifecycle uses archiveClient/voidInvoice]).
           enum:
             - ERR_VALIDATION_FAILED
             - ERR_NOT_FOUND
             - ERR_DUPLICATE_INVOICE_NO
-            - ERR_ENTITY_IN_USE
+            - ERR_ENTITY_INUSE
             - ERR_INVOICE_EMPTY
             - ERR_OVERPAYMENT_NOT_ALLOWED
             - ERR_INVALID_STATE_TRANSITION
@@ -1298,6 +1444,6 @@ components:
 ## Related Documents
 - **Index:** [[StudioBench Index|StudioBench Index]]
 - **Upstream Stage 3:** [[Contracts/Stage 3/openapi_stage_3|openapi_stage_3.md]]
-- **Peer Stage 4:** [[Contracts/Stage 4/contracts_stage_4|contracts_stage_4.md]], [[Contracts/Stage 4/validation_requirements_stage_4|validation_requirements_stage_4.md]], [[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]], [[Contracts/Stage 4/examples_stage_4|examples_stage_4.md]], [[Contracts/Stage 4/events_stage_4|events_stage_4.md]], [[Contracts/Stage 4/handoff_stage_4|handoff_stage_4.md]]
+- **Peer Stage 4:** [[Contracts/Stage 4/contracts_stage_4|contracts_stage_4.md]], [[Contracts/Stage 4/validation_requirements_stage_4|validation_requirements_stage_4.md]], [[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]], [[Contracts/Stage 4/examples_stage_4|examples_stage_4.md]], [[Contracts/Stage 4/events_stage_4|events_stage_4.md]], [[Contracts/Stage 4/events_schema_stage_4|events_schema_stage_4.md]], [[Contracts/Stage 4/handoff_stage_4|handoff_stage_4.md]]
 - **Docs:** [[Docs/prd|prd.md]], [[Docs/trd|trd.md]], [[Docs/database_schema|database_schema.md]], [[Docs/delivery_integration_contracts|delivery_integration_contracts.md]], [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]
 - **Original Archive:** [[Original/Contracts/Stage 4/openapi_stage_4|Original Pre-Reconciliation Snapshot]]

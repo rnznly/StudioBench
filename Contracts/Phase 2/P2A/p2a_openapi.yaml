@@ -1,12 +1,12 @@
 openapi: 3.0.3
 info:
   title: StudioBench — Phase 2 Slice A (P2A) Solution Scaffold & Frozen Contracts
-  version: 1.0.2-p2a
+  version: 1.0.3-p2a
   description: >
     Phase 2 Slice A (P2A) execution contract for StudioBench (.NET 8 WinForms + raw Microsoft.Data.Sqlite).
     Defines scaffold verification and Stage 1 contract catalog operations alongside all frozen Stage 1 DTOs,
     DomainEventEnvelope, error codes, and validation rule codes. Parent contract is
-    Contracts/Stage 1/openapi.yaml (1.0.2-stage1).
+    Contracts/Stage 1/openapi.yaml (1.0.3-stage1).
 paths:
   /bootstrap/runtime-info:
     get:
@@ -25,7 +25,7 @@ paths:
     post:
       tags: [Bootstrap]
       operationId: verifySolutionScaffold
-      summary: Verify local AppData directory, Data/schema.sql output copy, IEventBus registration, and AppLogger writability
+      summary: Verify local AppData directory, Data/schema.sql output copy, optional IEventBus registration, and app.log append writability
       responses:
         '200':
           description: Solution scaffold verification completed
@@ -70,7 +70,7 @@ components:
         contractVersion:
           type: string
           minLength: 1
-          description: Active frozen contract version (1.0.2-stage1 / 1.0.2-p2a).
+          description: Active frozen contract version (1.0.3-stage1 / 1.0.3-p2a).
         targetFramework:
           type: string
           enum: [net8.0-windows]
@@ -90,6 +90,7 @@ components:
           type: boolean
         fontsDirectoryReady:
           type: boolean
+          description: True when Assets\Fonts exists in output directory (seeded in P2A via Assets\Fonts\.gitkeep copy rule).
         isP2BBackendWired:
           type: boolean
           description: False during P2A scaffold; true once P2B repositories and services are wired.
@@ -107,8 +108,12 @@ components:
         passed: { type: boolean }
         dataDirectoryReady: { type: boolean }
         schemaSqlCopied: { type: boolean }
-        eventBusRegistered: { type: boolean }
-        loggerWritable: { type: boolean }
+        eventBusRegistered:
+          type: boolean
+          description: Optional in P2A (true when AppBootstrapService receives a non-null IEventBus or isEventBusRegistered is true); required true in P2B once InMemoryEventBus is wired.
+        loggerWritable:
+          type: boolean
+          description: Verified by opening app.log in append mode without creating temporary probe files.
         checkedAt: { type: string, format: date-time }
         notes:
           type: array
@@ -126,12 +131,13 @@ components:
       properties:
         contractVersion:
           type: string
-          enum: ['1.0.2-stage1']
+          enum: ['1.0.3-stage1']
         eventEnvelopeSchemaVersion:
           type: string
           enum: ['1.0']
         errorCodes:
           type: array
+          uniqueItems: true
           minItems: 8
           maxItems: 8
           items:
@@ -147,6 +153,7 @@ components:
               - ERR_STORAGE_IO
         validationRuleCodes:
           type: array
+          uniqueItems: true
           minItems: 9
           maxItems: 9
           items:
@@ -163,8 +170,9 @@ components:
               - EMPTY_DATASET
         eventTypes:
           type: array
-          minItems: 17
-          maxItems: 17
+          uniqueItems: true
+          minItems: 21
+          maxItems: 21
           items:
             type: string
             enum:
@@ -174,12 +182,16 @@ components:
               - client.record.created
               - client.record.updated
               - client.record.archived
+              - client.record.unarchived
               - project.record.created
+              - project.record.updated
               - project.status.changed
               - project.revision.logged
               - project.revision.limit_exceeded
+              - project.deliverable.created
               - project.deliverable.toggled
               - invoice.record.created
+              - invoice.record.updated
               - invoice.status.issued
               - invoice.status.overdue_detected
               - invoice.payment.recorded
@@ -187,7 +199,9 @@ components:
               - invoice.pdf.exported
         serviceInterfaces:
           type: array
+          uniqueItems: true
           minItems: 12
+          maxItems: 12
           items:
             type: string
             enum:
@@ -229,12 +243,16 @@ components:
             - client.record.created
             - client.record.updated
             - client.record.archived
+            - client.record.unarchived
             - project.record.created
+            - project.record.updated
             - project.status.changed
             - project.revision.logged
             - project.revision.limit_exceeded
+            - project.deliverable.created
             - project.deliverable.toggled
             - invoice.record.created
+            - invoice.record.updated
             - invoice.status.issued
             - invoice.status.overdue_detected
             - invoice.payment.recorded
@@ -262,7 +280,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Optional ID linking a user UI action to cascading events.
+          description: Optional ID linking a user UI action to cascading events; omitted when null by System.Text.Json and allows null per events_schema.md.
         payload:
           type: object
           additionalProperties: true
@@ -293,6 +311,7 @@ components:
       properties:
         errorCode:
           type: string
+          description: Canonical Stage 1 error code (ERR_ENTITY_IN_USE is reserved as a SQLite ON DELETE RESTRICT safety guard; entity lifecycle uses ArchiveClient/VoidInvoice).
           enum:
             - ERR_VALIDATION_FAILED
             - ERR_NOT_FOUND
@@ -308,22 +327,50 @@ components:
           items:
             $ref: '#/components/schemas/FieldError'
 
-    StudioProfile:
+    UpdateStudioProfileRequest:
       type: object
       required: [studioName, ownerName, currencySymbol]
       properties:
-        id: { type: integer, readOnly: true }
         studioName: { type: string, minLength: 2, maxLength: 100 }
         ownerName: { type: string, minLength: 2, maxLength: 100 }
         email: { type: string, format: email, maxLength: 150, nullable: true }
         phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
         logoPath:
           type: string
-          pattern: '\.(png|PNG|jpg|JPG|jpeg|JPEG)$'
+          pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$'
           nullable: true
-          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing at render time.
+          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing or unreadable at render time.
         paymentInstructions: { type: string, maxLength: 500, nullable: true }
         currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+
+    StudioProfile:
+      type: object
+      required: [id, studioName, ownerName, currencySymbol, isConfigured]
+      properties:
+        id: { type: integer, readOnly: true }
+        studioName: { type: string, minLength: 2, maxLength: 100 }
+        ownerName: { type: string, minLength: 0, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 150, nullable: true }
+        phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
+        logoPath:
+          type: string
+          pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$'
+          nullable: true
+          description: Optional local .png/.jpg/.jpeg path; QuestPDF falls back to a text-only header if missing or unreadable at render time.
+        paymentInstructions: { type: string, maxLength: 500, nullable: true }
+        currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+        isConfigured:
+          type: boolean
+          readOnly: true
+          description: Derived indicator true when ownerName is non-whitespace.
+
+    ExportResult:
+      type: object
+      required: [outputPath, bytesWritten]
+      properties:
+        outputPath: { type: string, minLength: 1 }
+        bytesWritten: { type: integer, format: int64, minimum: 0 }
+        rowCount: { type: integer, minimum: 0, nullable: true }
 
     CreateClientRequest:
       type: object
@@ -339,10 +386,16 @@ components:
       allOf:
         - $ref: '#/components/schemas/CreateClientRequest'
         - type: object
-          required: [id, isArchived, createdAt]
+          required: [id, isArchived, activeProjectsCount, createdAt]
           properties:
             id: { type: integer }
             isArchived: { type: boolean }
+            activeProjectsCount:
+              type: integer
+              minimum: 0
+              default: 0
+              readOnly: true
+              description: Count of client projects in InProgress or ForReview status.
             createdAt: { type: string, format: date-time }
 
     CreateProjectRequest:
@@ -357,7 +410,7 @@ components:
           enum: [Lead, InProgress, ForReview, Completed, Archived]
           default: Lead
           description: Defaults to Lead in StudioBench DTO/UI on project creation.
-        agreedRate: { type: number, minimum: 0, maximum: 9999999.99 }
+        agreedRate: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
         maxRevisions:
           type: integer
           minimum: 0
@@ -391,7 +444,7 @@ components:
       properties:
         description: { type: string, minLength: 2, maxLength: 200 }
         quantity: { type: integer, minimum: 1, maximum: 9999 }
-        unitPrice: { type: number, minimum: 0, maximum: 9999999.99 }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
 
     InvoiceItem:
       allOf:
@@ -403,6 +456,7 @@ components:
             lineTotal:
               type: number
               minimum: 0
+              multipleOf: 0.01
               description: Computed as quantity * unitPrice rounded to 2 decimals via MidpointRounding.AwayFromZero.
 
     CreateInvoiceRequest:
@@ -416,6 +470,7 @@ components:
         status:
           type: string
           enum: [Draft, Unpaid]
+          default: Draft
         items:
           type: array
           minItems: 1
@@ -424,13 +479,13 @@ components:
 
     Invoice:
       type: object
-      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, amountPaid, remainingBalance, isOverdue, items]
+      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, currencySymbol, totalAmount, amountPaid, remainingBalance, isOverdue, items]
       properties:
         id: { type: integer }
         invoiceNumber:
           type: string
           pattern: '^INV-\d{4}-\d{3,}$'
-          description: Auto-generated sequential annual identifier (INV-YYYY-NNN); resets to 001 per calendar year without reusing deleted gaps.
+          description: Auto-generated sequential annual identifier (INV-YYYY-NNN); invoices are never hard-deleted so annual numbering remains gap-free.
         clientId: { type: integer }
         projectId: { type: integer, nullable: true }
         issueDate: { type: string, format: date }
@@ -438,12 +493,19 @@ components:
         status:
           type: string
           enum: [Draft, Unpaid, Partial, Paid, Overdue]
+        currencySymbol:
+          type: string
+          minLength: 1
+          maxLength: 5
+          default: '₱'
+          readOnly: true
         totalAmount:
           type: number
           minimum: 0
+          multipleOf: 0.01
           description: Sum of lineTotal rounded to 2 decimal places via MidpointRounding.AwayFromZero.
-        amountPaid: { type: number, minimum: 0 }
-        remainingBalance: { type: number, minimum: 0 }
+        amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
+        remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }
         items:
           type: array
@@ -454,7 +516,12 @@ components:
       type: object
       required: [amountPaid, paymentDate, paymentMethod]
       properties:
-        amountPaid: { type: number, exclusiveMinimum: 0, maximum: 9999999.99 }
+        amountPaid:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 99999999999.99
+          multipleOf: 0.01
         paymentDate: { type: string, format: date }
         paymentMethod:
           type: string
@@ -485,6 +552,7 @@ components:
         totalUnpaidAmount:
           type: number
           minimum: 0
+          multipleOf: 0.01
           description: Sum of remainingBalance across Unpaid, Partial, and Overdue invoices.
         overdueInvoicesCount:
           type: integer

@@ -14,4 +14,6 @@ public interface IClientService
     ServiceResult<Client> UpdateClient(int clientId, CreateClientRequest request);
 
     ServiceResult<Client> ArchiveClient(int clientId);
+
+    ServiceResult<Client> UnarchiveClient(int clientId);
 }

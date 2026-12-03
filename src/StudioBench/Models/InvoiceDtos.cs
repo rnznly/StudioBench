@@ -41,7 +41,7 @@ public sealed class CreateInvoiceRequest
 
     public DateOnly DueDate { get; set; }
 
-    public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
+    public CreateInvoiceStatus Status { get; set; } = CreateInvoiceStatus.Draft;
 
     public IReadOnlyList<InvoiceItemInput> Items { get; set; } = Array.Empty<InvoiceItemInput>();
 }
@@ -64,6 +64,8 @@ public sealed class Invoice
     public DateOnly DueDate { get; set; }
 
     public InvoiceStatus Status { get; set; }
+
+    public string CurrencySymbol { get; set; } = "₱";
 
     public decimal TotalAmount { get; set; }
 

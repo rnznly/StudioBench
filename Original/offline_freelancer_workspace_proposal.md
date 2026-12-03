@@ -206,4 +206,4 @@ erDiagram
 
 ---
 > [!info] Updated StudioBench Version
-> A revised StudioBench version is available at [[offline_freelancer_workspace_proposal|Updated Version]].
+> A revised StudioBench version is available at [Updated Version](../offline_freelancer_workspace_proposal.md).

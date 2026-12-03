@@ -3,31 +3,35 @@
 | Field | Value |
 | :--- | :--- |
 | **Document ID** | `STAGE3-OPENAPI` |
-| **Contract Version** | `1.0.2-stage3` |
-| **Extends** | `STAGE2-OPENAPI` (`1.0.2-stage2`, 30 ops) + 4 Stage 3 ops = **34 Total Operations** |
+| **Contract Version** | `1.0.3-stage3` |
+| **Extends** | `STAGE2-OPENAPI` (`1.0.3-stage2`, 22 paths / 32 ops / 19 schemas) + 4 Stage 3 ops = **26 Paths · 36 Total Operations · 23 Schemas** |
 | **Working Project** | `StudioBench` |
 | **UI & PDF Design Spec** | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-## Stage 3 Added Operations (+4)
+## Stage 3 Added & Carried-Forward Operations (`36` Total)
 
 | Method & Path | `operationId` | C# Service Method (`StudioBench.*`) | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET /system/version` | `getAppVersionInfo` | `IAppDiagnosticsService.GetAppVersionInfo()` | Returns `StudioBench` app version, self-contained `win-x64` target, integer `PRAGMA user_version`, and DB path |
-| `POST /system/first-launch/verify` | `verifyFirstLaunchSetup` | `IDatabaseHealthService.VerifyFirstLaunchSetup()` | Proves zero-manual-setup DB rule (`200` with `passed: true` on full pass; `200` with `passed: false` otherwise) |
-| `POST /system/diagnostics/export` | `exportDiagnosticsBundle` | `IAppDiagnosticsService.ExportDiagnosticsBundle(request)` | Exports sanitized health JSON + redacted `app.log` via `ExportDiagnosticsBundleRequest` |
-| `POST /reports/revenue/export-csv` | `exportRevenueCsv` | `IReportExportService.ExportRevenueCsv(request)` | Exports inclusive `Invoice.issueDate` revenue CSV (`OWASP`-neutralized) via `ExportRevenueCsvRequest` |
+| `POST /system/first-launch/verify` | `verifyFirstLaunchSetup` | `IDatabaseHealthService.VerifyFirstLaunchSetup()` | Proves zero-manual-setup DB rule (`200` with `passed: true` and `tableCount: 8` on full pass; `200` with `passed: false` otherwise) |
+| `POST /system/diagnostics/export` | `exportDiagnosticsBundle` | `IAppDiagnosticsService.ExportDiagnosticsBundle(request)` | Exports sanitized health JSON (OS username path segments `<redacted>`) + redacted `app.log` via `ExportDiagnosticsBundleRequest` returning `ExportResult` |
+| `POST /reports/revenue/export-csv` | `exportRevenueCsv` | `IReportExportService.ExportRevenueCsv(request)` | Exports inclusive `Invoice.issueDate` cohort revenue CSV (`OWASP`-neutralized, C# `decimal` `AwayFromZero` sums) via `ExportRevenueCsvRequest` returning `ExportResult` |
+| `POST /clients/{clientId}/unarchive` *(Stage 1 carried forward)* | `unarchiveClient` | `IClientService.UnarchiveClient(clientId)` | Restores a soft-archived client into active client selectors and emits `client.record.unarchived` |
+| `PUT /invoices/{invoiceId}` *(Stage 1 carried forward)* | `updateDraftInvoice` | `IInvoiceService.UpdateDraftInvoice(invoiceId, request)` | Updates a `Draft` invoice (lines, dates, active non-archived client, or `Draft -> Unpaid` transition) and emits `invoice.record.updated` |
 
-## Canonical Stage 3 OpenAPI 3.0.3 Specification (34 Operations)
+## Canonical Stage 3 OpenAPI 3.0.3 Specification (26 Paths · 36 Operations · 23 Schemas)
 
 ```yaml
 openapi: 3.0.3
 info:
   title: StudioBench Offline Freelancer & Creative Studio Workspace Service Contract (Stage 3 — Ready for Sign-Off)
-  version: 1.0.2-stage3
+  version: 1.0.3-stage3
   description: >
-    Complete Stage 3 local C# WinForms service contract for StudioBench (30 Stage 2 operations with carried-forward
-    Stage 1–2 fixes + 4 Stage 3 release/reporting operations). WinForms UI and QuestPDF A4 invoice rendering follow
+    Complete Stage 3 local C# WinForms service contract for StudioBench (32 Stage 2 operations with carried-forward
+    Stage 1–2 fixes + 4 Stage 3 release/reporting operations = 36 ops across 26 paths and 23 schemas). Backed by raw
+    Microsoft.Data.Sqlite, Data/schema.sql (8 tables = 7 core + SchemaMigrations, baseline '001_InitialSchema'), and
+    C#-only decimal arithmetic (MidpointRounding.AwayFromZero). WinForms UI and QuestPDF A4 invoice rendering follow
     Docs/CodeAnastasyaMinimal.md. Note: SystemHealth.schemaVersion and AppVersionInfo.schemaVersion are integer SQLite
     PRAGMA user_version values, whereas DomainEventEnvelope.schemaVersion in events_schema_stage_3.md is the string "3.0".
 paths:
@@ -35,7 +39,7 @@ paths:
     get:
       tags: [System]
       operationId: getSystemHealth
-      summary: Verify local SQLite database path, PRAGMA user_version, foreign keys, and table count
+      summary: Verify local SQLite database path, PRAGMA user_version, foreign keys, and table count (8 tables)
       responses:
         '200':
           description: Local system health status
@@ -61,10 +65,10 @@ paths:
     post:
       tags: [System]
       operationId: verifyFirstLaunchSetup
-      summary: Verify zero-manual-setup database initialization (7 tables, foreign keys, integrity check, seed)
+      summary: Verify zero-manual-setup database initialization (8 tables = 7 core + SchemaMigrations, foreign keys, integrity check, seed)
       description: >
         Returns HTTP 200 with passed: true (and emits system.first_launch.verified) only when databaseFileCreated,
-        foreignKeysEnabled, integrityCheckOk, tableCount == 7, and studioProfileSeeded are all true. Returns HTTP 200
+        foreignKeysEnabled, integrityCheckOk, tableCount == 8, and studioProfileSeeded are all true. Returns HTTP 200
         with passed: false (and suppresses system.first_launch.verified) if any check fails without an unhandled I/O error.
         Returns 500 StorageError only on unhandled disk/I/O failures, or 503 DatabaseLockedError if SQLite remains locked.
       responses:
@@ -83,7 +87,7 @@ paths:
     post:
       tags: [System]
       operationId: exportDiagnosticsBundle
-      summary: Export sanitized system health JSON and redacted app.log bundle to a chosen file path
+      summary: Export sanitized system health JSON (redacted OS username paths) and redacted app.log bundle to a chosen file path
       requestBody:
         required: true
         content:
@@ -110,11 +114,13 @@ paths:
       operationId: exportRevenueCsv
       summary: Export invoice revenue summary filtered inclusively by Invoice.issueDate to an OWASP-neutralized CSV file
       description: >
-        Filters invoices inclusively by Invoice.issueDate (fromDate <= issueDate <= toDate). Exports columns in exact order:
+        Filters invoices inclusively by Invoice.issueDate cohort (fromDate <= issueDate <= toDate; NOT Payment.paymentDate).
+        Exports columns in exact order:
         InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes.
         Applies OWASP formula neutralization (prefix leading =, +, -, @, \t, or \r with single quote ', then RFC 4180 quoting).
-        totalCollected equals SUM(AmountPaid) across exported rows. Rejects toDate < fromDate with 422 ERR_INVALID_DATE_RANGE
-        and rejects zero matching rows (including ranges containing only Void invoices when includeVoided is false) with 422 ERR_EMPTY_EXPORT_DATASET.
+        totalCollected equals C#-computed SUM(AmountPaid) across exported cohort rows. Rejects toDate < fromDate with
+        422 ERR_INVALID_DATE_RANGE and rejects zero matching rows (including Void-only ranges when includeVoided is false)
+        with 422 ERR_EMPTY_EXPORT_DATASET.
       requestBody:
         required: true
         content:
@@ -139,7 +145,7 @@ paths:
     get:
       tags: [Dashboard]
       operationId: getDashboardSummary
-      summary: Retrieve KPI totals (active InProgress|ForReview projects, 7-day deadlines, non-Void unpaid/overdue invoices)
+      summary: Retrieve KPI totals (active InProgress|ForReview projects, 7-day deadlines, unpaid/overdue excluding Draft, Paid from balance, and Void)
       responses:
         '200':
           description: Dashboard summary payload
@@ -169,7 +175,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StudioProfile'
+              $ref: '#/components/schemas/UpdateStudioProfileRequest'
       responses:
         '200':
           description: Updated studio profile
@@ -187,6 +193,7 @@ paths:
       tags: [Studio]
       operationId: exportDatabaseBackup
       summary: Export a safe online copy of the local SQLite database file
+      description: Uses SqliteConnection.BackupDatabase via a temp file; rejects overwriting active studio.db with 422 ValidationError.
       requestBody:
         required: true
         content:
@@ -195,10 +202,14 @@ paths:
               type: object
               required: [destinationPath]
               properties:
-                destinationPath: { type: string, pattern: '\.(db|DB|sqlite|SQLITE)$' }
+                destinationPath: { type: string, pattern: '\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$' }
       responses:
         '200':
           description: Backup completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResult'
         '422':
           $ref: '#/components/responses/ValidationError'
         '500':
@@ -210,7 +221,7 @@ paths:
     post:
       tags: [Studio]
       operationId: restoreDatabaseBackup
-      summary: Validate integrity, all 7 required tables, and PRAGMA user_version compatibility, then restore a SQLite backup
+      summary: Stage and validate integrity, foreign keys, expected columns across all 8 tables, SchemaMigrations, and PRAGMA user_version before restoring a backup
       requestBody:
         required: true
         content:
@@ -355,6 +366,28 @@ paths:
       responses:
         '200':
           description: Client archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '503':
+          $ref: '#/components/responses/DatabaseLockedError'
+
+  /clients/{clientId}/unarchive:
+    post:
+      tags: [Clients]
+      operationId: unarchiveClient
+      summary: Restore a soft-archived client so it appears in active client selectors
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Client unarchived
           content:
             application/json:
               schema:
@@ -647,6 +680,7 @@ paths:
       tags: [Invoices]
       operationId: createInvoice
       summary: Create a new invoice with line items
+      description: Requires an active non-archived Client.isArchived == false and generates a gap-free INV-YYYY-NNN sequence inside BEGIN IMMEDIATE (returning 409 ConflictError on duplicate collision).
       requestBody:
         required: true
         content:
@@ -660,6 +694,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -669,7 +705,7 @@ paths:
     get:
       tags: [Invoices]
       operationId: getInvoiceById
-      summary: Retrieve a single invoice with line items and calculated balances
+      summary: Retrieve a single invoice with line items, currencySymbol, voidReason, and calculated balances
       parameters:
         - name: invoiceId
           in: path
@@ -684,6 +720,37 @@ paths:
                 $ref: '#/components/schemas/Invoice'
         '404':
           $ref: '#/components/responses/NotFoundError'
+    put:
+      tags: [Invoices]
+      operationId: updateDraftInvoice
+      summary: Update an existing Draft invoice (lines, client, project, dates, or Draft -> Unpaid transition)
+      description: Editable only while invoice status is Draft (non-Draft invoices fail with 409 ERR_INVALID_STATE_TRANSITION). Requires active non-archived Client.isArchived == false and recalculates lineTotals via C# decimal AwayFromZero rounding.
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '200':
+          description: Draft invoice updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/DatabaseLockedError'
 
   /invoices/{invoiceId}/issue:
     post:
@@ -815,10 +882,14 @@ paths:
               type: object
               required: [outputPath]
               properties:
-                outputPath: { type: string, pattern: '\.(pdf|PDF)$' }
+                outputPath: { type: string, pattern: '\.(?:[pP][dD][fF])$' }
       responses:
         '200':
           description: PDF exported successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResult'
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
@@ -843,7 +914,10 @@ components:
           minimum: 1
           description: Integer SQLite PRAGMA user_version (distinct from DomainEventEnvelope.schemaVersion string "3.0").
         foreignKeysEnabled: { type: boolean }
-        tableCount: { type: integer, minimum: 0 }
+        tableCount:
+          type: integer
+          minimum: 0
+          description: Total SQLite tables (8 expected: 7 core domain tables + SchemaMigrations with '001_InitialSchema').
 
     AppVersionInfo:
       type: object
@@ -859,12 +933,14 @@ components:
           type: integer
           minimum: 1
           description: Integer SQLite PRAGMA user_version (distinct from DomainEventEnvelope.schemaVersion string "3.0").
-        databasePath: { type: string }
+        databasePath:
+          type: string
+          description: Active database path (redacts OS username segments when serialized inside exported DiagnosticsBundles).
 
     FirstLaunchVerificationResult:
       type: object
       description: >
-        Returned with HTTP 200 on both pass (passed: true) and check failure (passed: false; suppresses
+        Returned with HTTP 200 on both pass (passed: true, tableCount == 8) and check failure (passed: false; suppresses
         system.first_launch.verified).
       required: [passed, databaseFileCreated, foreignKeysEnabled, integrityCheckOk, tableCount, studioProfileSeeded]
       properties:
@@ -879,13 +955,14 @@ components:
       type: object
       description: >
         Requests export of a diagnostics bundle containing sanitized SystemHealth and AppVersionInfo JSON
-        (no client PII, notes, or financial amounts) paired with redacted app.log entries. Plain text for .txt/.log,
-        or ZIP archive containing health.json + app.log for .zip.
+        (no client PII, notes, or financial amounts; OS username path segments in %USERPROFILE%/%LocalAppData%
+        redacted as <redacted>) paired with redacted app.log entries. Plain text for .txt/.log, or ZIP archive
+        containing health.json + app.log for .zip.
       required: [outputPath]
       properties:
         outputPath:
           type: string
-          pattern: '\.(txt|TXT|log|LOG|zip|ZIP)$'
+          pattern: '\.(?:[tT][xX][tT]|[lL][oO][gG]|[zZ][iI][pP])$'
           description: Writable local output path ending in .txt, .log, or .zip (case-insensitive).
 
     ExportResult:
@@ -893,43 +970,64 @@ components:
       required: [outputPath, bytesWritten]
       properties:
         outputPath: { type: string }
-        bytesWritten: { type: integer, minimum: 0 }
+        bytesWritten: { type: integer, format: int64, minimum: 0 }
         rowCount: { type: integer, minimum: 0, nullable: true }
 
     ExportRevenueCsvRequest:
       type: object
       description: >
-        Inclusive Invoice.issueDate range filter (fromDate <= issueDate <= toDate). Exports columns
+        Inclusive Invoice.issueDate cohort filter (fromDate <= issueDate <= toDate; NOT Payment.paymentDate). Exports columns
         InvoiceNumber,IssueDate,DueDate,ClientName,ProjectTitle,Status,TotalAmount,AmountPaid,RemainingBalance,ClientNotes
         with OWASP CSV formula neutralization (prefix leading =, +, -, @, \t, or \r with single quote ', then RFC 4180 quoting).
-        totalCollected equals SUM(AmountPaid) across exported rows. Empty datasets (including Void-only ranges when includeVoided
+        totalCollected equals C#-computed SUM(AmountPaid) across exported cohort rows. Empty datasets (including Void-only ranges when includeVoided
         is false) return 422 ERR_EMPTY_EXPORT_DATASET.
       required: [fromDate, toDate, outputPath]
       properties:
         fromDate: { type: string, format: date }
         toDate: { type: string, format: date }
-        outputPath: { type: string, pattern: '\.(csv|CSV)$' }
+        outputPath: { type: string, pattern: '\.(?:[cC][sS][vV])$' }
         includeVoided: { type: boolean, default: false }
 
     RestoreDatabaseRequest:
       type: object
-      description: Local SQLite backup path validated for integrity, all 7 core tables, and PRAGMA user_version compatibility before restoring.
+      description: Local SQLite backup path copied to staging and validated for integrity, foreign keys, expected columns across all 8 tables (7 core + SchemaMigrations), SchemaMigrations integrity, cross-table consistency, and PRAGMA user_version compatibility before restoring.
       required: [sourceBackupPath]
       properties:
-        sourceBackupPath: { type: string, pattern: '\.(db|DB|sqlite|SQLITE)$' }
+        sourceBackupPath: { type: string, pattern: '\.(?:[dD][bB]|[sS][qQ][lL][iI][tT][eE])$' }
 
-    StudioProfile:
+    UpdateStudioProfileRequest:
       type: object
+      description: Strict PUT payload requiring studioName and ownerName between 2 and 100 characters.
       required: [studioName, ownerName, currencySymbol]
       properties:
-        id: { type: integer, readOnly: true }
         studioName: { type: string, minLength: 2, maxLength: 100 }
         ownerName: { type: string, minLength: 2, maxLength: 100 }
         email: { type: string, format: email, maxLength: 150, nullable: true }
         phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
-        logoPath: { type: string, pattern: '\.(png|PNG|jpg|JPG|jpeg|JPEG)$', nullable: true }
+        logoPath: { type: string, pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$', nullable: true }
         paymentInstructions: { type: string, maxLength: 500, nullable: true }
         currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+
+    StudioProfile:
+      type: object
+      required: [id, studioName, ownerName, currencySymbol, isConfigured]
+      properties:
+        id: { type: integer, readOnly: true }
+        studioName: { type: string, minLength: 2, maxLength: 100 }
+        ownerName:
+          type: string
+          minLength: 0
+          maxLength: 100
+          description: May be empty string ("") on unconfigured first-launch seed; requires minLength 2 on PUT via UpdateStudioProfileRequest.
+        email: { type: string, format: email, maxLength: 150, nullable: true }
+        phone: { type: string, maxLength: 30, pattern: '^[0-9 +\-()]+$', nullable: true }
+        logoPath: { type: string, pattern: '\.(?:[pP][nN][gG]|[jJ][pP][eE]?[gG])$', nullable: true }
+        paymentInstructions: { type: string, maxLength: 500, nullable: true }
+        currencySymbol: { type: string, minLength: 1, maxLength: 5, default: '₱' }
+        isConfigured:
+          type: boolean
+          readOnly: true
+          description: Read-only flag indicating ownerName has been configured (!string.IsNullOrWhiteSpace(ownerName)).
 
     CreateClientRequest:
       type: object
@@ -945,15 +1043,21 @@ components:
       allOf:
         - $ref: '#/components/schemas/CreateClientRequest'
         - type: object
-          required: [id, isArchived, createdAt]
+          required: [id, isArchived, activeProjectsCount, createdAt]
           properties:
             id: { type: integer }
             isArchived: { type: boolean }
+            activeProjectsCount:
+              type: integer
+              minimum: 0
+              default: 0
+              readOnly: true
+              description: Count of client projects in InProgress or ForReview status.
             createdAt: { type: string, format: date-time }
 
     ClientFinancialSummary:
       type: object
-      description: Client project counts and monetary totals excluding Void invoices (rounded with MidpointRounding.AwayFromZero).
+      description: Client project counts and monetary totals computed in C# decimal (AwayFromZero), excluding Draft and Void invoices across all monetary fields (totalUnpaidBalance sums Unpaid, Partial, and Overdue invoices).
       required: [clientId, fullName, totalProjectsCount, activeProjectsCount, totalBilledAmount, totalPaidAmount, totalUnpaidBalance]
       properties:
         clientId: { type: integer }
@@ -961,9 +1065,9 @@ components:
         companyName: { type: string, nullable: true }
         totalProjectsCount: { type: integer, minimum: 0 }
         activeProjectsCount: { type: integer, minimum: 0 }
-        totalBilledAmount: { type: number, minimum: 0 }
-        totalPaidAmount: { type: number, minimum: 0 }
-        totalUnpaidBalance: { type: number, minimum: 0 }
+        totalBilledAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalPaidAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalUnpaidBalance: { type: number, minimum: 0, multipleOf: 0.01 }
 
     CreateProjectRequest:
       type: object
@@ -976,7 +1080,7 @@ components:
           type: string
           enum: [Lead, InProgress, ForReview, Completed, Archived]
           default: Lead
-        agreedRate: { type: number, minimum: 0, maximum: 9999999.99 }
+        agreedRate: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
         maxRevisions: { type: integer, minimum: 0, maximum: 99, default: 3 }
         dueDate: { type: string, format: date, nullable: true }
 
@@ -1005,7 +1109,7 @@ components:
       properties:
         description: { type: string, minLength: 2, maxLength: 200 }
         quantity: { type: integer, minimum: 1, maximum: 9999 }
-        unitPrice: { type: number, minimum: 0, maximum: 9999999.99 }
+        unitPrice: { type: number, minimum: 0, maximum: 9999999.99, multipleOf: 0.01 }
 
     InvoiceItem:
       allOf:
@@ -1014,7 +1118,7 @@ components:
           required: [id, lineTotal]
           properties:
             id: { type: integer }
-            lineTotal: { type: number, minimum: 0 }
+            lineTotal: { type: number, minimum: 0, multipleOf: 0.01 }
 
     CreateInvoiceRequest:
       type: object
@@ -1027,6 +1131,7 @@ components:
         status:
           type: string
           enum: [Draft, Unpaid]
+          default: Draft
         items:
           type: array
           minItems: 1
@@ -1035,7 +1140,7 @@ components:
 
     Invoice:
       type: object
-      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, totalAmount, amountPaid, remainingBalance, isOverdue, items]
+      required: [id, invoiceNumber, clientId, issueDate, dueDate, status, currencySymbol, totalAmount, amountPaid, remainingBalance, isOverdue, items]
       properties:
         id: { type: integer }
         invoiceNumber: { type: string, pattern: '^INV-\d{4}-\d{3,}$' }
@@ -1047,9 +1152,15 @@ components:
           type: string
           enum: [Draft, Unpaid, Partial, Paid, Overdue, Void]
         voidReason: { type: string, maxLength: 200, nullable: true }
-        totalAmount: { type: number, minimum: 0 }
-        amountPaid: { type: number, minimum: 0 }
-        remainingBalance: { type: number, minimum: 0 }
+        currencySymbol:
+          type: string
+          minLength: 1
+          maxLength: 5
+          default: '₱'
+          readOnly: true
+        totalAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
+        remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }
         items:
           type: array
@@ -1060,7 +1171,7 @@ components:
       type: object
       required: [amountPaid, paymentDate, paymentMethod]
       properties:
-        amountPaid: { type: number, exclusiveMinimum: 0, maximum: 9999999.99 }
+        amountPaid: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 99999999999.99, multipleOf: 0.01 }
         paymentDate: { type: string, format: date }
         paymentMethod:
           type: string
@@ -1078,12 +1189,12 @@ components:
 
     DashboardSummary:
       type: object
-      description: Active projects = InProgress | ForReview; upcomingDeadlines = next 7 local days; excludes Void invoices across all metrics.
+      description: Active projects = InProgress | ForReview; upcomingDeadlines = next 7 local days; Draft, Paid, and Void invoices are excluded from totalUnpaidAmount (which sums Unpaid, Partial, and Overdue), and Draft and Void are excluded from overdueInvoicesCount and overdueInvoices.
       required: [activeProjectsCount, pendingDeliverablesCount, totalUnpaidAmount, overdueInvoicesCount, upcomingDeadlines, overdueInvoices]
       properties:
         activeProjectsCount: { type: integer, minimum: 0 }
         pendingDeliverablesCount: { type: integer, minimum: 0 }
-        totalUnpaidAmount: { type: number, minimum: 0 }
+        totalUnpaidAmount: { type: number, minimum: 0, multipleOf: 0.01 }
         overdueInvoicesCount: { type: integer, minimum: 0 }
         upcomingDeadlines:
           type: array

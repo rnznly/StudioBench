@@ -8,8 +8,8 @@
 | **Project** | `StudioBench` (Offline Freelancer & Creative Studio Workspace) |
 | **Repository** | `https://github.com/rnznly/StudioBench` |
 | **Team Roster** | Reenznly (`@rnznly` — Project Lead, Frontend & Backend) · Sam Hambunan (`@SamHambunan` — Backend) · Efren Pongase (`@tuboa2` — Backend, QA & Documentation) |
-| **Status** | `Active (P2A & P2B Ready — P2C/P2D Planned Next)` |
-| **Canonical Baseline** | [[Contracts/Stage 1/contracts_stage_1\|Stage 1 Contracts]] (`1.0.2-stage1`) · [[Docs/backend_architecture\|backend_architecture.md]] · [[Docs/database_schema\|database_schema.md]] |
+| **Status** | `Active (P2A Merged & Reconciled — P2B Ready — P2C/P2D Planned Next)` |
+| **Canonical Baseline** | [[Contracts/Stage 1/contracts_stage_1\|Stage 1 Contracts]] (`1.0.3-stage1`) · [[Docs/backend_architecture\|backend_architecture.md]] · [[Docs/database_schema\|database_schema.md]] |
 
 ---
 
@@ -19,10 +19,10 @@ Phase 2 of [[Docs/implementation_plan|implementation_plan.md]] and Slices 1–2 
 
 | Slice | Name & Status | Branch | Primary Owner(s) | Contract Artifacts | Scope Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **P2A** | **Solution Scaffold & Frozen Contracts** *(Ready)* | `feat/p2a-solution-scaffold` | Reenznly (`@rnznly`) | [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi.md]], `p2a_openapi.yaml`, [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue.md]] | `.sln` / `.csproj` setup (`.NET 8` `net8.0-windows`, `Microsoft.Data.Sqlite`, `QuestPDF`, xUnit test project), frozen `StudioBench.Models` & `StudioBench.Contracts` (`3` bootstrap/catalog ops + all Stage 1 DTOs/interfaces), stub `MainShellForm.cs`, placeholder `Data/schema.sql`, and scaffold smoke tests |
-| **P2B** | **Embedded SQLite & Stage 1 Core Backend** *(Ready)* | `feat/p2b-core-backend` | Sam Hambunan (`@SamHambunan`, Track B1) & Reenznly (`@rnznly`, Track B2), QA with Efren Pongase (`@tuboa2`) | [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi.md]], `p2b_openapi.yaml`, [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue.md]] | Full `Data/schema.sql` (`8` tables, `7` indexes, `StudioProfile` seed), `SqliteConnectionFactory`, `DatabaseInitializer`, `AppLogger`, `InMemoryEventBus`, validators, repositories & services for `System`, `Studio`, `Clients`, and `Dashboard` (`7` paths / `9` ops, `6` events), `Program.cs` wiring, and P2B unit/integration tests |
-| **P2C** | **WinForms UI Shell & Views** *(Planned Later)* | `feat/p2c-ui-shell` *(planned)* | Reenznly (`@rnznly`) with Efren Pongase (`@tuboa2`) UI QA | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] *(contract pack planned)* | `MainShellForm` (`224px` sidebar, `System`/`Light`/`Dark` theme switcher, bundled `.ttf` fonts), `SettingsView`, `ClientsView` (`Show Archived` toggle, modals), `DashboardView` 4-cell hairline KPI row, monochrome `ErrorProvider`, and `IEventBus` UI subscriptions (`InvokeRequired`/`BeginInvoke` + `Dispose`) |
-| **P2D** | **Phase 2 QA & Contract Verification** *(Planned Later)* | `feat/p2d-phase2-qa` *(planned)* | Efren Pongase (`@tuboa2`) with Reenznly (`@rnznly`) & Sam Hambunan (`@SamHambunan`) | [[Docs/implementation_plan\|implementation_plan.md]] *(contract pack planned)* | Clean-launch `%LocalAppData%\StudioBench\studio.db` verification, full Phase 2 regression/contract compliance checks, and sign-off before Phase 3 (`Projects`, `Invoices`, `Payments`, `QuestPDF`) |
+| **P2A** | **Solution Scaffold & Frozen Contracts** *(Merged & Reconciled — PR `#3` / `3b5c87e` + `1.0.3`)* | `feat/p2a-solution-scaffold` *(merged)* | Reenznly (`@rnznly`) | [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi.md]], `p2a_openapi.yaml`, [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue.md]] | `.sln` / `.csproj` setup (`.NET 8` `net8.0-windows`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `Microsoft.Data.Sqlite`, `QuestPDF`, `Assets/Fonts/.gitkeep` copied, xUnit test project), `.github/workflows/ci.yml`, frozen `StudioBench.Models` & `StudioBench.Contracts` (`3` paths / `3` ops, `21` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `21` frozen events, `12` service interfaces), `MainShellForm.cs` (`MinimumSize(800,440)`, `WorkingArea` clamp), `Program.cs` exception handlers, placeholder `Data/schema.sql`, and scaffold smoke tests |
+| **P2B** | **Embedded SQLite & Stage 1 Core Backend** *(Ready — `1.0.3-p2b`)* | `feat/p2b-core-backend` | Sam Hambunan (`@SamHambunan`, Track B1) & Reenznly (`@rnznly`, Track B2), QA with Efren Pongase (`@tuboa2`) | [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi.md]], `p2b_openapi.yaml`, [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue.md]] | Full `Data/schema.sql` (`8` tables, `7` indexes, `StudioProfile` seed), `SqliteConnectionFactory`, `DatabaseInitializer` (`PRAGMA user_version = 1` + `001_InitialSchema`), `AppLogger`, `InMemoryEventBus`, validators, repositories & services for `System`, `Studio`, `Clients` (incl. `POST /clients/{clientId}/unarchive` + `ActiveProjectsCount`), and `Dashboard` shell KPIs (`8` paths / `10` ops, `13` schemas, `7` active events), `Program.cs` wiring, and `SolutionScaffoldSmokeTests.cs` + P2B tests |
+| **P2C** | **WinForms UI Shell & Views** *(Planned Later)* | `feat/p2c-ui-shell` *(planned)* | Reenznly (`@rnznly`) with Efren Pongase (`@tuboa2`) UI QA | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] *(contract pack planned)* | `MainShellForm` (`224px` sidebar collapsing to `56–64px` icon rail `< 1024px`, `2` nav groups `01 — WORKSPACE` & `02 — STUDIO`, `System`/`Light`/`Dark` + `HighContrast`, `Ctrl+1..5` shortcuts, dirty-form guard), `SettingsView` (`Clear Logo`, `%LocalAppData%\StudioBench\assets\`), `ClientsView` (`ActiveProjectsCount` column, `Show Archived`, unarchive), `DashboardView` KPI shell + drill-down presets, monochrome `ErrorProvider`, `IEventBus` UI subscriptions (`InvokeRequired`/`BeginInvoke` + `Dispose`) |
+| **P2D** | **Phase 2 QA & Contract Verification** *(Planned Later — Strictly Phase 2 QA)* | `feat/p2d-phase2-qa` *(planned)* | Efren Pongase (`@tuboa2`) with Reenznly (`@rnznly`) & Sam Hambunan (`@SamHambunan`) | [[Docs/implementation_plan\|implementation_plan.md]] *(contract pack planned)* | Clean-launch `%LocalAppData%\StudioBench\studio.db` verification, Phase 2 UI + backend regression checks (`1.0.3-p2b`), and Phase 2 exit sign-off before Phase 3 (`Projects`, `Invoices`, `Payments`, `QuestPDF`) |
 
 ---
 
@@ -30,14 +30,15 @@ Phase 2 of [[Docs/implementation_plan|implementation_plan.md]] and Slices 1–2 
 
 ```mermaid
 flowchart TD
-    DOCS["Stage 1 Frozen Contracts & Core Docs (prd, trd, backend_architecture, database_schema, CodeAnastasyaMinimal)"]
-    P2A["P2A: Solution Scaffold & Frozen C# Contracts (feat/p2a-solution-scaffold)"]
-    B1["P2B Track B1 (Sam Hambunan / @SamHambunan): Data/schema.sql, SqliteConnectionFactory, DatabaseInitializer & Repositories"]
+    DOCS["Stage 1 Frozen Contracts & Core Docs (1.0.3-stage1, CodeAnastasyaMinimal)"]
+    P2A["P2A: Solution Scaffold & Frozen C# Contracts (Merged PR #3 + 1.0.3)"]
+    B1["P2B Track B1 (Sam Hambunan / @SamHambunan): Data/schema.sql, SqliteConnectionFactory, DatabaseInitializer, Repositories & SolutionScaffoldSmokeTests.cs"]
     B2["P2B Track B2 (Reenznly / @rnznly): AppLogger, InMemoryEventBus, Validators, Core Services & Program.cs Wiring"]
     P2B["P2B Integration & Core Backend Tests (feat/p2b-core-backend)"]
     P2C["Planned Later - P2C: WinForms UI Shell, Views & Theme Engine (CodeAnastasya Minimal)"]
-    P2D["Planned Later - P2D: Phase 2 End-to-End QA & Contract Verification"]
-    P3["Phase 3: Projects, Deliverables, Revisions, Invoices, Payments & QuestPDF"]
+    P2D["Planned Later - P2D: Phase 2 QA & Contract Verification (Strictly Phase 2)"]
+    P3["Phase 3: Projects, Deliverables, Revisions, Invoices, Draft Edit, Payments, RefreshOverdueStatuses & QuestPDF"]
+    P4["Phase 4: Full Dashboard Sync, Stage 3-4 Ops, 29 Boundary Tests & Inno Setup Release"]
 
     DOCS --> P2A
     P2A --> B1
@@ -47,6 +48,7 @@ flowchart TD
     P2B --> P2C
     P2C --> P2D
     P2D --> P3
+    P3 --> P4
 ```
 
 ---
@@ -54,11 +56,11 @@ flowchart TD
 ## 3. Branch & Pull Request Policy
 
 Aligned with [[Docs/implementation_plan|implementation_plan.md]]:
-1. **Protected `main` Branch:** Direct commits to `main` are prohibited during active slice work; `main` must always restore, build (`dotnet build`), and pass `dotnet test`.
-2. **Slice Branch Naming:**
-   - **P2A:** `feat/p2a-solution-scaffold` (branched from `main`)
-   - **P2B:** `feat/p2b-core-backend` (branched from `main` after `P2A` merges, or rebased cleanly onto the merged `P2A` commit; Track B1 and Track B2 may branch sub-branches off `feat/p2b-core-backend` or commit in separate disjoint file sets)
-   - **Planned P2C / P2D:** `feat/p2c-ui-shell`, `feat/p2d-phase2-qa`
+1. **Protected `main` Branch:** Direct commits to `main` are prohibited during active slice work; `main` must always restore, build (`dotnet build`), pass `dotnet test`, and pass `.github/workflows/ci.yml` (`windows-latest`).
+2. **Slice Branch Status & Naming:**
+   - **P2A (`Merged & Reconciled`):** `feat/p2a-solution-scaffold` merged into `main` via `PR #3` (`3b5c87e`) and reconciled to `1.0.3-p2a` on `fix/vault-and-contract-reconciliation`.
+   - **P2B (`Ready`):** `feat/p2b-core-backend` (branched from reconciled `main`; Track B1 and Track B2 may branch sub-branches off `feat/p2b-core-backend` or commit in separate disjoint file sets).
+   - **Planned P2C / P2D:** `feat/p2c-ui-shell`, `feat/p2d-phase2-qa`.
 3. **Peer Review Gate:** Every PR requires approval from **at least one non-author reviewer** among `Reenznly` (`@rnznly`), `Sam Hambunan` (`@SamHambunan`), and `Efren Pongase` (`@tuboa2`) before merging into `main`, with `dotnet restore`, `dotnet build`, and `dotnet test` verified green.
 
 ---
@@ -67,10 +69,10 @@ Aligned with [[Docs/implementation_plan|implementation_plan.md]]:
 
 | Slice | Owns (Permitted Changes) | Strictly Excluded (Do NOT Implement or Modify Here) |
 | :--- | :--- | :--- |
-| **P2A** (`feat/p2a-solution-scaffold`) | `StudioBench.sln`, `src/StudioBench/StudioBench.csproj` (`net8.0-windows`, `UseWindowsForms=true`, `LangVersion=12.0`, `ApplicationHighDpiMode=SystemAware`, `Microsoft.Data.Sqlite`, `QuestPDF`, `CopyToOutputDirectory=PreserveNewest`, `InternalsVisibleTo="StudioBench.Tests"`), `tests/StudioBench.Tests/StudioBench.Tests.csproj` (xUnit), frozen `StudioBench.Models` DTOs/enums/`ServiceResult<T>`/`ErrorResponse`, frozen `StudioBench.Contracts` (`IAppBootstrapService`, `IContractCatalogService`, `IDatabaseInitializer`, `IEventBus`, `IAppLogger`, `IDateProvider`, `IStudioService`, `IClientService`, `IProjectService`, `IInvoiceService`, `IPdfExportService`, `IDashboardService`), minimal `Data/schema.sql` placeholder comment, minimal compilable `MainShellForm.cs` stub, `SolutionScaffoldSmokeTests.cs` | SQLite DDL tables/indexes, repository implementations, `DatabaseInitializer` logic, `InMemoryEventBus` or service business logic (owned by **P2B**); [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] styled UI views/fonts (owned by **P2C**); Phase 3 `Projects`/`Invoices`/`QuestPDF` implementations; full QA boundary suite (**P2D** / Phase 4); EF Core; runtime HTTP servers |
-| **P2B** (`feat/p2b-core-backend`) | **Track B1 (`Sam Hambunan` / `@SamHambunan`):** Full `Data/schema.sql` (`8` tables, `7` indexes, `StudioProfile Id=1` seed with `CurrencySymbol = "₱"`), `SqliteConnectionFactory`, `DatabaseInitializer` (`PRAGMA foreign_keys = ON;`, `PRAGMA user_version = 1`, `SchemaMigrations` baseline row), `StudioProfileRepository`, `ClientRepository`, `DashboardRepository`.<br>**Track B2 (`Reenznly` / `@rnznly`):** `AppLogger`, `InMemoryEventBus` (synchronous post-commit FIFO + `AppLogger` exception isolation), input trimming/validators, `StudioService`, `ClientService`, `DashboardService`, `Program.cs` composition root wiring, `P2B` backend unit & integration tests in `tests/StudioBench.Tests/` | Editing frozen `P2A` interface/DTO signatures unless via formal change control; EF Core; runtime HTTP endpoints; `unarchive` client endpoint (absent in Stage 1); Phase 3 `ProjectRepository` / `DeliverableRepository` / `InvoiceRepository` / `PaymentRepository` / `ProjectService` / `InvoiceService` / `PdfExportService`; Stage 2–4 ops (invoice voiding, DB restore, CSV revenue export, diagnostics bundle, `MigrationService`, `DemoSeedService`); **P2C** WinForms views/theming; **P2D** full UI/release QA |
-| **P2C** *(Planned)* | WinForms `MainShellForm` (`224px` sidebar, `ThemeMode` switcher), `SettingsView`, `ClientsView`, `DashboardView`, bundled `Assets/Fonts/*.ttf` loading (`PrivateFontCollection`), monochrome `ErrorProvider`, `IEventBus` subscriptions (`InvokeRequired`/`BeginInvoke` + `Dispose`) | Modifying SQLite schema/repositories (`P2B`) or implementing Phase 3 Projects/Invoices/QuestPDF |
-| **P2D** *(Planned)* | Phase 2 end-to-end UI + backend verification, clean `%LocalAppData%\StudioBench\studio.db` first-launch smoke checks, contract parity sign-off | Phase 3/4 feature implementation |
+| **P2A** (`feat/p2a-solution-scaffold`, *Merged + `1.0.3`*) | `StudioBench.sln`, `.github/workflows/ci.yml`, `src/StudioBench/StudioBench.csproj` (`net8.0-windows`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `Microsoft.Data.Sqlite`, `QuestPDF`, `Data\schema.sql` & `Assets\Fonts\.gitkeep` + `*.ttf` copy rules, `InternalsVisibleTo="StudioBench.Tests"`), `tests/StudioBench.Tests/StudioBench.Tests.csproj` (xUnit), frozen `StudioBench.Models` (`21` schemas, `CreateInvoiceStatus`, `UpdateStudioProfileRequest`, `ExportResult`, `StudioProfile.IsConfigured`, `Client.ActiveProjectsCount`, `Invoice.CurrencySymbol`), frozen `StudioBench.Contracts` (`12` service interfaces incl. `UnarchiveClient`, `UpdateDraftInvoice`, `RefreshOverdueStatuses`; `21` events; `8` error codes; `9` rule codes), minimal `Data/schema.sql` placeholder comment, `MainShellForm.cs` stub (`MinimumSize(800,440)`, `WorkingArea` clamp), `Program.cs` exception handlers, `SolutionScaffoldSmokeTests.cs` | SQLite DDL tables/indexes, repository implementations, `DatabaseInitializer` logic, `InMemoryEventBus` or service business logic (owned by **P2B**); [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] styled UI views/fonts (owned by **P2C**); Phase 3 `Projects`/`Invoices`/`QuestPDF` implementations; full QA boundary suite (Phase 4); EF Core; runtime HTTP servers |
+| **P2B** (`feat/p2b-core-backend`, *`1.0.3-p2b`*) | **Track B1 (`Sam Hambunan` / `@SamHambunan`):** Full `Data/schema.sql` (`8` tables, `7` indexes, `StudioProfile Id=1` seed with `CurrencySymbol = "₱"`), `SqliteConnectionFactory`, `DatabaseInitializer` (`PRAGMA foreign_keys = ON;`, `PRAGMA user_version = 1` & `SchemaMigrations` `001_InitialSchema` when `user_version == 0`), `StudioProfileRepository`, `ClientRepository` (`ActiveProjectsCount` + `Unarchive`), `DashboardRepository`, **plus ownership of `tests/StudioBench.Tests/SolutionScaffoldSmokeTests.cs`** (updating the P2A placeholder check to an `8`-table + `7`-index DDL check) and data-layer tests.<br>**Track B2 (`Reenznly` / `@rnznly`):** `AppLogger`, `InMemoryEventBus` (synchronous post-commit FIFO + `AppLogger` exception isolation), input trimming/validators, `StudioService` (`UpdateProfile(UpdateStudioProfileRequest)`, `ExportResult` on `ExportBackup`), `ClientService` (`UnarchiveClient`), `DashboardService`, `Program.cs` composition root + logger wiring, and service/bus tests in `tests/StudioBench.Tests/` | Editing frozen `P2A` interface/DTO signatures unless via formal change control; EF Core; runtime HTTP endpoints; Phase 3 `ProjectRepository` / `DeliverableRepository` / `InvoiceRepository` / `PaymentRepository` / `ProjectService` / `InvoiceService` (`UpdateDraftInvoice`, `RefreshOverdueStatuses`) / `PdfExportService`; Stage 2–4 ops (invoice voiding, DB restore, CSV revenue export, diagnostics bundle, `MigrationService`, `DemoSeedService`); **P2C** WinForms views/theming; **P2D** UI QA; Phase 4 `29`-test boundary matrix & `setup.iss` |
+| **P2C** *(Planned)* | WinForms `MainShellForm` (`224px` sidebar / `56–64px` icon rail `< 1024px`, `2` groups `01 — WORKSPACE` / `02 — STUDIO`, `ThemeMode` + `HighContrast`, `Ctrl+1..5` shortcuts, dirty-form guard), `SettingsView` (`Clear Logo`, `%LocalAppData%\StudioBench\assets\`), `ClientsView` (`ActiveProjectsCount`, unarchive), `DashboardView` shell + KPI drill-down presets, bundled `Assets/Fonts/*.ttf` (`PrivateFontCollection`), monochrome `ErrorProvider`, `IEventBus` UI subscriptions (`InvokeRequired`/`BeginInvoke` + `Dispose`) | Modifying SQLite schema/repositories (`P2B`) or implementing Phase 3 Projects/Invoices/QuestPDF |
+| **P2D** *(Planned — Strictly Phase 2 QA)* | Phase 2 end-to-end UI + backend verification, clean `%LocalAppData%\StudioBench\studio.db` first-launch smoke checks, and `1.0.3-p2b` contract parity sign-off before Phase 3 | Phase 3/4 feature implementation, Stage 4 `29`-test boundary suite ([[Contracts/Stage 4/boundary_tests_stage_4\|boundary_tests_stage_4.md]]), and `installer/setup.iss` (all owned by Phase 4) |
 
 ---
 
@@ -78,22 +80,21 @@ Aligned with [[Docs/implementation_plan|implementation_plan.md]]:
 
 Coding agents executing Phase 2 tasks work strictly from the self-contained slice contract packs under `Contracts/Phase 2/`:
 
-1. **Executing P2A (`feat/p2a-solution-scaffold`):**
-   - Read `Contracts/Phase 2/P2A/p2a_openapi.yaml` (and [[Contracts/Phase 2/P2A/p2a_openapi|p2a_openapi.md]]) for exact `1.0.2-p2a` C# project settings, namespaces, frozen `IService` interfaces, `DomainEventEnvelope`, `ErrorResponse` (`8` error codes / `9` rule codes), and all `13` Stage 1 domain DTO schemas.
-   - Follow [[Contracts/Phase 2/P2A/p2a_github_issue|p2a_github_issue.md]] for exact file ownership, `.csproj` settings, and acceptance checklist (`dotnet restore`, `dotnet build`, `dotnet test`).
-   - Do **not** implement SQLite DDL or service business logic; leave `P2B` interfaces cleanly stubbed/unimplemented only where P2A contracts require compilation.
-2. **Executing P2B (`feat/p2b-core-backend` after P2A merges):**
+1. **P2A Baseline (`feat/p2a-solution-scaffold` — Merged `PR #3` + Reconciled `1.0.3-p2a`):**
+   - `Contracts/Phase 2/P2A/p2a_openapi.yaml` (and [[Contracts/Phase 2/P2A/p2a_openapi|p2a_openapi.md]]) + [[Contracts/Phase 2/P2A/p2a_github_issue|p2a_github_issue.md]] define the landed `1.0.3-p2a` C# scaffold, `.github/workflows/ci.yml`, `21` frozen schemas, `21` event constants, and `12` service interfaces.
+   - Verified green via `dotnet restore StudioBench.sln`, `dotnet build StudioBench.sln -c Release --no-restore`, and `dotnet test StudioBench.sln -c Release --no-build`.
+2. **Executing P2B (`feat/p2b-core-backend`, `1.0.3-p2b`):**
    - Read `Contracts/Phase 2/P2B/p2b_openapi.yaml` (and [[Contracts/Phase 2/P2B/p2b_openapi|p2b_openapi.md]]) alongside [[Contracts/Phase 2/P2B/p2b_github_issue|p2b_github_issue.md]].
    - Dispatch **1 agent** sequentially or **2 parallel agents** with zero file overlap:
-     - **Track B1 (`Sam Hambunan` / `@SamHambunan`):** `Data/schema.sql`, `SqliteConnectionFactory`, `DatabaseInitializer`, `StudioProfileRepository`, `ClientRepository`, `DashboardRepository`, and data-layer tests.
+     - **Track B1 (`Sam Hambunan` / `@SamHambunan`):** `Data/schema.sql`, `SqliteConnectionFactory`, `DatabaseInitializer`, `StudioProfileRepository`, `ClientRepository`, `DashboardRepository`, `tests/StudioBench.Tests/SolutionScaffoldSmokeTests.cs` (`8`-table + `7`-index update), and data-layer tests.
      - **Track B2 (`Reenznly` / `@rnznly`):** `AppLogger`, `InMemoryEventBus`, validators, `StudioService`, `ClientService`, `DashboardService`, `Program.cs` composition wiring, and service/bus tests.
    - Verify all mandatory P2B invariants before opening the PR (`dotnet test`):
-     - **Raw SQLite Only:** `Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA foreign_keys = ON;` on every connection (zero EF Core).
-     - **Seeded Profile vs. `PUT` Validation:** `DatabaseInitializer` seeds `StudioProfile (Id = 1)` with `OwnerName = ""` and `CurrencySymbol = "₱"` so `GET /studio/profile` succeeds immediately; `PUT /studio/profile` validates `OwnerName` (`2..100` chars) and optional fields cleanly.
-     - **Decimal & Local Dates:** Monetary sums/balances use C# `decimal` rounded with `MidpointRounding.AwayFromZero`; `DashboardSummary` uses injected `IDateProvider` for local 7-day deadlines (`InProgress | ForReview` active projects, `Void`-excluded unpaid totals).
-     - **Schema Version Disambiguation:** SQLite `PRAGMA user_version = 1` (`integer` in `DatabaseInitResult` / `SchemaMigrations`) is distinct from `DomainEventEnvelope.schemaVersion = "1.0"` (`string`).
+     - **Raw SQLite & C#-Only Money:** `Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA foreign_keys = ON;` on every connection (zero EF Core). Never use SQLite `SUM`/`*`/`-`/`=` on `NUMERIC` money columns — compute/round strictly in C# `decimal` (`MidpointRounding.AwayFromZero`).
+     - **Seeded `StudioProfile` vs. `UpdateStudioProfileRequest`:** `DatabaseInitializer` seeds `StudioProfile (Id = 1)` with `OwnerName = ""` and `CurrencySymbol = "₱"` so `GET /studio/profile` returns `isConfigured: false` cleanly; `PUT /studio/profile` accepts `UpdateStudioProfileRequest` validating `StudioName` & `OwnerName` (`2..100` chars) and returning `StudioProfile` (`isConfigured: true`).
+     - **Client Unarchive, Backup `ExportResult` & Dashboard:** `IClientService.UnarchiveClient` restores archived clients (`client.record.unarchived`) and populates `ActiveProjectsCount`; `IStudioService.ExportBackup` forbids overwriting active `studio.db` and returns `ExportResult`; `DashboardSummary` uses injected `IDateProvider` for local 7-day deadlines (`InProgress | ForReview` active projects; `Unpaid`/`Partial`/`Overdue` unpaid totals excluding `Draft`, `Paid`, `Void`).
+     - **Schema Version Disambiguation:** Keep `PRAGMA user_version` out of `Data/schema.sql`; `DatabaseInitializer` sets `PRAGMA user_version = 1` + `001_InitialSchema` only when `user_version == 0` (rejecting `> currentAppVersion`). SQLite's integer `PRAGMA user_version` is distinct from `DomainEventEnvelope.schemaVersion = "1.0"` (`string`).
 3. **Hand-Off to Planned P2C & P2D:**
-   - Once `feat/p2b-core-backend` passes peer review and merges into `main`, `Reenznly` (`@rnznly`) opens `feat/p2c-ui-shell` to bind `MainShellForm` and views against the tested `P2B` services using [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]], followed by `Efren Pongase` (`@tuboa2`) running `feat/p2d-phase2-qa` with QA/review support from `Reenznly` (`@rnznly`) and `Sam Hambunan` (`@SamHambunan`).
+   - Once `feat/p2b-core-backend` passes peer review and merges into `main`, `Reenznly` (`@rnznly`) opens `feat/p2c-ui-shell` to bind `MainShellForm` and initial views (`SettingsView`, `ClientsView`, `DashboardView` KPI shell) against tested `P2B` services using [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]], followed by `Efren Pongase` (`@tuboa2`) running `feat/p2d-phase2-qa` (Phase 2 QA only) with review support from `Reenznly` (`@rnznly`) and `Sam Hambunan` (`@SamHambunan`) before Phase 3 begins.
 
 ---
 

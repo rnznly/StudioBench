@@ -13,7 +13,16 @@ public enum ProjectStatus
 }
 
 /// <summary>
-/// Canonical Stage 1 invoice lifecycle statuses.
+/// Allowed initial statuses when creating or updating a draft invoice.
+/// </summary>
+public enum CreateInvoiceStatus
+{
+    Draft = 0,
+    Unpaid = 1
+}
+
+/// <summary>
+/// Canonical Stage 1 invoice lifecycle statuses (<c>Void</c> is added in Stage 2 / Phase 3).
 /// </summary>
 public enum InvoiceStatus
 {

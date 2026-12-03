@@ -5,11 +5,13 @@ namespace StudioBench.Models;
 /// </summary>
 public sealed class StudioProfile
 {
-    public int Id { get; set; } = 1;
+    public int Id { get; init; } = 1;
 
     public string StudioName { get; set; } = string.Empty;
 
     public string OwnerName { get; set; } = string.Empty;
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(OwnerName);
 
     public string? Email { get; set; }
 
