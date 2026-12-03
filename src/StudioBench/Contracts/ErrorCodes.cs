@@ -1,0 +1,28 @@
+namespace StudioBench.Contracts;
+
+/// <summary>
+/// Canonical Stage 1 error codes returned via <c>ErrorResponse.ErrorCode</c>.
+/// </summary>
+public static class ErrorCodes
+{
+    public const string ValidationFailed = "ERR_VALIDATION_FAILED";
+    public const string NotFound = "ERR_NOT_FOUND";
+    public const string DuplicateInvoiceNo = "ERR_DUPLICATE_INVOICE_NO";
+    public const string EntityInUse = "ERR_ENTITY_IN_USE";
+    public const string InvoiceEmpty = "ERR_INVOICE_EMPTY";
+    public const string OverpaymentNotAllowed = "ERR_OVERPAYMENT_NOT_ALLOWED";
+    public const string InvalidStateTransition = "ERR_INVALID_STATE_TRANSITION";
+    public const string StorageIo = "ERR_STORAGE_IO";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        ValidationFailed,
+        NotFound,
+        DuplicateInvoiceNo,
+        EntityInUse,
+        InvoiceEmpty,
+        OverpaymentNotAllowed,
+        InvalidStateTransition,
+        StorageIo
+    ];
+}
