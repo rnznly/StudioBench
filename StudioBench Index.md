@@ -89,14 +89,16 @@
 
 ---
 
-## Phase 2 Execution Slice Contracts (P2A & P2B)
+## Phase 2 Execution Slice Contracts (P2A–P2D)
 
-Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices (`p2a_openapi.yaml` and `p2b_openapi.yaml` stay synced 1-to-1 with their `.md` specs). `P2C` (WinForms UI Shell — CodeAnastasya Minimal) and `P2D` (Phase 2 QA & Contract Verification — strictly Phase 2 QA; Stage 4 `33`-test suite [`29` core + `4` variants] and `setup.iss` belong to Phase 4) are planned as the next Phase 2 slices once `P2B` lands on `main`.
+Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices (`p2a_openapi.yaml` and `p2b_openapi.yaml` stay synced 1-to-1 with their `.md` specs). With `P2A` and `P2B` merged to `main`, `P2C` (WinForms UI Shell — CodeAnastasya Minimal) and `P2D` (Phase 2 QA & Contract Verification — strictly Phase 2 QA; Stage 4 `33`-test suite [`29` core + `4` variants] and `setup.iss` belong to Phase 4) are specified and ready for execution.
 
 | Slice / File | Purpose | Status |
 | :--- | :--- | :--- |
-| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active (P2A Merged via PR #3/#4/#5 — P2B Ready)` |
+| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active (P2A & P2B Merged — P2C Ready, P2D Spec Issued)` |
 | [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi]] | P2A frozen contracts & solution scaffold (`1.0.3-p2a`, `3` paths / `3` ops, `21` schemas, `21` events; `p2a_openapi.yaml` synced 1-to-1) | `Merged & Reconciled (PR #3 / 3b5c87e + PR #4/#5)` |
 | [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue]] | GitHub issue (`feat/p2a-solution-scaffold`) for Reenznly (`@rnznly`) | `Merged & Reconciled (PR #3 / 3b5c87e)` |
-| [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.3-p2b`, `8` paths / `10` ops incl. `unarchiveClient`, `13` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `7` active events; `p2b_openapi.yaml` synced 1-to-1) | `Ready for Implementation (Issue #1)` |
-| [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | Ready-to-paste GitHub issue (`feat/p2b-core-backend`, Issue `#1`, Track B1 Sam Hambunan `@SamHambunan` [incl. `SolutionScaffoldSmokeTests.cs`] + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Active Issue #1` |
+| [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.3-p2b`, `8` paths / `10` ops incl. `unarchiveClient`, `13` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `7` active events; `p2b_openapi.yaml` synced 1-to-1) | `Merged (PR #6 & PR #7 / f8df0c5)` |
+| [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | GitHub issue (`feat/p2b-core-backend`, Issue `#1`, Track B1 Sam Hambunan `@SamHambunan` [incl. `SolutionScaffoldSmokeTests.cs`] + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Merged (PR #7 / f8df0c5)` |
+| [[Contracts/Phase 2/P2C/p2c_github_issue\|p2c_github_issue]] | GitHub issue spec (`feat/p2c-ui-shell`) for WinForms shell, theme engine, bundled `.ttf` fonts, `DashboardView`, `ClientsView`, `SettingsView`, and `Program.cs` UI wiring (`@rnznly`) | `Ready for Implementation` |
+| [[Contracts/Phase 2/P2D/p2d_github_issue\|p2d_github_issue]] | GitHub issue spec (`feat/p2d-phase2-qa`) for Phase 2 Gate B QA, clean `%LocalAppData%\StudioBench\studio.db` checks, `1.0.3-p2b` parity, and `CodeAnastasyaMinimal` accessibility audit (`@tuboa2`) | `Spec Issued (Pending P2C)` |
