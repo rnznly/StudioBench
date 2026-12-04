@@ -164,6 +164,7 @@ public sealed class ClientsView : UserControl, IThemeableView
         _loadedClients.Clear();
         _loadedClients.AddRange(result.Data);
 
+        _hoveredRowIndex = -1;
         _grid.Rows.Clear();
         foreach (var client in _loadedClients)
         {

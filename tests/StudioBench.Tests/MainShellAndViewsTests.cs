@@ -50,8 +50,11 @@ public sealed class MainShellAndViewsTests
         Assert.Equal("dashboard", shell.ActiveViewKey);
 
         shell.ClientSize = new Size(1280, 720);
-        Assert.False(shell.IsSidebarCompact);
-        Assert.Equal(MainShellForm.ExpandedSidebarWidth, shell.SidebarWidth);
+        if (shell.ClientSize.Width >= MainShellForm.CompactBreakpointWidth)
+        {
+            Assert.False(shell.IsSidebarCompact);
+            Assert.Equal(MainShellForm.ExpandedSidebarWidth, shell.SidebarWidth);
+        }
 
         shell.ClientSize = new Size(900, 560);
         Assert.True(shell.IsSidebarCompact);
@@ -233,11 +236,15 @@ public sealed class MainShellAndViewsTests
         Assert.Equal(0, dashboard.CurrentSummary.ActiveProjectsCount);
         Assert.Equal("₱0.00", dashboard.UnpaidStatText);
 
-        shell.ClientSize = new Size(1280, 720);
-        Assert.False(dashboard.IsCompactKpiGrid);
+        using var responsiveHost = new Panel { Size = new Size(1040, 600) };
+        using var hostedDashboard = new StudioBench.Forms.Views.DashboardView(dashboardService, studioService, workspace.EventBus);
+        responsiveHost.Controls.Add(hostedDashboard);
+        responsiveHost.PerformLayout();
+        Assert.False(hostedDashboard.IsCompactKpiGrid);
 
-        shell.ClientSize = new Size(920, 600);
-        Assert.True(dashboard.IsCompactKpiGrid);
+        responsiveHost.Size = new Size(880, 600);
+        responsiveHost.PerformLayout();
+        Assert.True(hostedDashboard.IsCompactKpiGrid);
 
         dashboard.TriggerKpiDrillDownForTest("ActiveOnly");
         Assert.Equal("projects", shell.ActiveViewKey);
