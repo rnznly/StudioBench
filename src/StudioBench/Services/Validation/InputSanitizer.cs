@@ -58,4 +58,41 @@ public static class InputSanitizer
             DueDate = request.DueDate
         };
     }
+
+    public static CreateInvoiceRequest Sanitize(CreateInvoiceRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var items = (request.Items ?? Array.Empty<InvoiceItemInput>())
+            .Select(item => new InvoiceItemInput
+            {
+                Description = TrimRequired(item?.Description),
+                Quantity = item?.Quantity ?? 0,
+                UnitPrice = item?.UnitPrice ?? 0m
+            })
+            .ToArray();
+
+        return new CreateInvoiceRequest
+        {
+            ClientId = request.ClientId,
+            ProjectId = request.ProjectId,
+            IssueDate = request.IssueDate,
+            DueDate = request.DueDate,
+            Status = request.Status,
+            Items = items
+        };
+    }
+
+    public static RecordPaymentRequest Sanitize(RecordPaymentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new RecordPaymentRequest
+        {
+            AmountPaid = request.AmountPaid,
+            PaymentDate = request.PaymentDate,
+            PaymentMethod = request.PaymentMethod,
+            ReferenceNo = TrimOrNull(request.ReferenceNo)
+        };
+    }
 }

@@ -65,6 +65,8 @@ public sealed class Invoice
 
     public InvoiceStatus Status { get; set; }
 
+    public string? VoidReason { get; set; }
+
     public string CurrencySymbol { get; set; } = "₱";
 
     public decimal TotalAmount { get; set; }
@@ -76,4 +78,12 @@ public sealed class Invoice
     public bool IsOverdue { get; set; }
 
     public IReadOnlyList<InvoiceItem> Items { get; set; } = Array.Empty<InvoiceItem>();
+}
+
+/// <summary>
+/// Optional payload for voiding a Draft, Unpaid, or Overdue invoice with zero payments.
+/// </summary>
+public sealed class VoidInvoiceRequest
+{
+    public string? Reason { get; set; }
 }

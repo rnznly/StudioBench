@@ -3,7 +3,7 @@ using StudioBench.Models;
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Stage 1 Studio Profile and local SQLite backup service contract.
+/// Stage 1 + Stage 2 Studio Profile, online SQLite backup, and staged restore service contract.
 /// </summary>
 public interface IStudioService
 {
@@ -12,4 +12,6 @@ public interface IStudioService
     ServiceResult<StudioProfile> UpdateProfile(UpdateStudioProfileRequest request);
 
     ServiceResult<ExportResult> ExportBackup(string destinationPath);
+
+    ServiceResult<SystemHealth> RestoreDatabaseBackup(string sourceBackupPath);
 }

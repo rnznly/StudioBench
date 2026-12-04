@@ -182,6 +182,9 @@ public sealed class SqliteConnectionFactory
         return false;
     }
 
+    internal static bool IsBusyOrLocked(SqliteException ex) =>
+        ex.SqliteErrorCode is 5 or 6;
+
     internal static void ApplyConnectionPragmas(SqliteConnection connection)
     {
         using var cmd = connection.CreateCommand();

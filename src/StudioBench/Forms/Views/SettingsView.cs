@@ -55,7 +55,7 @@ public sealed class SettingsView : UserControl, IThemeableView
     private readonly Label _dbPathLabel = new();
     private readonly Label _dbScopeNoteLabel = new();
     private readonly MonochromeButton _backupDbBtn = new() { Text = "backup database ↗", Kind = MonochromeButtonKind.Secondary };
-    private readonly Label _restoreDeferredLabel = new();
+    private readonly MonochromeButton _restoreDbBtn = new() { Text = "restore database →", Kind = MonochromeButtonKind.Secondary };
     private readonly Label _backupResultLabel = new();
 
     private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
@@ -217,9 +217,9 @@ public sealed class SettingsView : UserControl, IThemeableView
         _backupDbBtn.Location = new Point(0, 72);
         _backupDbBtn.Click += (_, _) => PromptAndExportBackup();
 
-        _restoreDeferredLabel.Location = new Point(190, 79);
-        _restoreDeferredLabel.AutoSize = true;
-        _restoreDeferredLabel.Text = "Restore Database opens in Phase 3 (Stage 2).";
+        _restoreDbBtn.Size = new Size(176, 34);
+        _restoreDbBtn.Location = new Point(190, 72);
+        _restoreDbBtn.Click += (_, _) => PromptAndRestoreBackup();
 
         _backupResultLabel.Location = new Point(0, 112);
         _backupResultLabel.Size = new Size(650, 22);
@@ -230,7 +230,7 @@ public sealed class SettingsView : UserControl, IThemeableView
         dbPanel.Controls.Add(_dbPathLabel);
         dbPanel.Controls.Add(_dbScopeNoteLabel);
         dbPanel.Controls.Add(_backupDbBtn);
-        dbPanel.Controls.Add(_restoreDeferredLabel);
+        dbPanel.Controls.Add(_restoreDbBtn);
         dbPanel.Controls.Add(_backupResultLabel);
 
         // Reverse visual order for Dock = Top.
@@ -264,7 +264,7 @@ public sealed class SettingsView : UserControl, IThemeableView
             _measureColumn.Width = Math.Min(672, available);
         };
 
-        _subscription = _eventBus.Subscribe(DomainEventTypes.StudioProfileUpdated, OnProfileUpdatedEvent);
+        _subscription = _eventBus.SubscribeAll(OnDomainEventReceived);
         LoadFromBackend();
     }
 
@@ -434,8 +434,7 @@ public sealed class SettingsView : UserControl, IThemeableView
         _dbScopeNoteLabel.Font = typography.SmallUI;
         _dbScopeNoteLabel.ForeColor = palette.Gray500;
         _backupDbBtn.ApplyTheme(palette, typography);
-        _restoreDeferredLabel.Font = typography.MicroLabel;
-        _restoreDeferredLabel.ForeColor = palette.TextMuted;
+        _restoreDbBtn.ApplyTheme(palette, typography);
         _backupResultLabel.Font = typography.MicroLabel;
         _backupResultLabel.ForeColor = palette.Ink;
 
@@ -532,6 +531,9 @@ public sealed class SettingsView : UserControl, IThemeableView
         }
     }
 
+    internal ServiceResult<SystemHealth> RestoreBackupForTest(string sourceBackupPath) =>
+        RestoreBackupInternal(sourceBackupPath);
+
     private void PromptAndExportBackup()
     {
         using var dialog = new SaveFileDialog
@@ -548,6 +550,53 @@ public sealed class SettingsView : UserControl, IThemeableView
         {
             _ = ApplyBackupResult(_studioService.ExportBackup(dialog.FileName));
         }
+    }
+
+    private void PromptAndRestoreBackup()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Restore StudioBench Database",
+            Filter = "SQLite database (*.db;*.sqlite)|*.db;*.sqlite",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            FindForm(),
+            "Restoring a backup replaces your current StudioBench workspace database and reloads all views. Any unsaved Settings changes will be discarded. Continue?",
+            "Confirm Database Restore",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+
+        if (confirm == DialogResult.Yes)
+        {
+            _ = RestoreBackupInternal(dialog.FileName);
+        }
+    }
+
+    private ServiceResult<SystemHealth> RestoreBackupInternal(string sourceBackupPath)
+    {
+        var result = _studioService.RestoreDatabaseBackup(sourceBackupPath);
+        if (result.IsSuccess && result.Data is not null)
+        {
+            LoadFromBackend();
+            _backupResultLabel.Text =
+                $"DATABASE RESTORED ({result.Data.TableCount} TABLES · SCHEMA v{result.Data.SchemaVersion})";
+            _backupResultLabel.Visible = true;
+            return result;
+        }
+
+        var message = result.Error?.FieldErrors?.FirstOrDefault()?.Message
+                      ?? result.Error?.Message
+                      ?? "Database restore failed.";
+        _backupResultLabel.Text = $"! {message.ToUpperInvariant()}";
+        _backupResultLabel.Visible = true;
+        return result;
     }
 
     private ServiceResult<ExportResult> ApplyBackupResult(ServiceResult<ExportResult> result)
@@ -636,9 +685,20 @@ public sealed class SettingsView : UserControl, IThemeableView
         _statusBannerLabel.Visible = true;
     }
 
-    private void OnProfileUpdatedEvent(DomainEventEnvelope _)
+    private void OnDomainEventReceived(DomainEventEnvelope envelope)
     {
-        if (IsDisposed || HasUnsavedChanges)
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        var isRestore = string.Equals(envelope.EventType, DomainEventTypes.StudioDatabaseRestored, StringComparison.Ordinal);
+        if (!isRestore && !string.Equals(envelope.EventType, DomainEventTypes.StudioProfileUpdated, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!isRestore && HasUnsavedChanges)
         {
             return;
         }

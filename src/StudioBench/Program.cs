@@ -5,6 +5,7 @@ using StudioBench.Contracts;
 using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Services;
+using StudioBench.Services.Pdf;
 using StudioBench.UI;
 
 namespace StudioBench;
@@ -30,8 +31,10 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
         QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        PdfFontRegistration.EnsureRegistered(logger: logger);
 
         var eventBus = new InMemoryEventBus(logger);
+        logger.AttachEventBus(eventBus);
         var connectionFactory = new SqliteConnectionFactory();
         var databaseInitializer = new DatabaseInitializer(connectionFactory, eventBus, dateProvider, logger);
 
@@ -51,14 +54,23 @@ internal static class Program
         var clientRepo = new ClientRepository(connectionFactory, dateProvider);
         var projectRepo = new ProjectRepository(connectionFactory, dateProvider);
         var deliverableRepo = new DeliverableRepository(connectionFactory);
+        var invoiceRepo = new InvoiceRepository(connectionFactory, dateProvider);
+        var paymentRepo = new PaymentRepository(connectionFactory);
         var dashboardRepo = new DashboardRepository(connectionFactory, dateProvider);
 
         IStudioService studioService = new StudioService(studioProfileRepo, connectionFactory, eventBus, dateProvider, logger);
         IClientService clientService = new ClientService(clientRepo, eventBus, dateProvider, logger);
         IProjectService projectService = new ProjectService(projectRepo, deliverableRepo, eventBus, dateProvider, logger);
+        IInvoiceService invoiceService = new InvoiceService(invoiceRepo, paymentRepo, eventBus, dateProvider, logger);
+        IPdfExportService pdfExportService = new PdfExportService(invoiceRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
 
-        // Phase 3 hook invokes IInvoiceService.RefreshOverdueStatuses() here before opening the shell.
+        var overdueSync = invoiceService.RefreshOverdueStatuses();
+        if (!overdueSync.IsSuccess)
+        {
+            logger.LogWarning($"Startup overdue refresh skipped: {overdueSync.Error?.Message}");
+        }
+
         using var themeManager = new ThemeManager(logger: logger);
         using var mainShell = new Forms.MainShellForm(
             studioService,
@@ -68,7 +80,10 @@ internal static class Program
             eventBus,
             logger,
             themeManager,
-            projectService: projectService);
+            projectService: projectService,
+            invoiceService: invoiceService,
+            pdfExportService: pdfExportService,
+            dateProvider: dateProvider);
 
         Application.Run(mainShell);
     }

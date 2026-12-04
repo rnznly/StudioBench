@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using System.Globalization;
 using StudioBench.Contracts;
 using StudioBench.Forms.Modals;
 using StudioBench.Models;
@@ -14,6 +15,7 @@ namespace StudioBench.Forms.Views;
 public sealed class ClientsView : UserControl, IThemeableView
 {
     private readonly IClientService _clientService;
+    private readonly IStudioService? _studioService;
     private readonly IEventBus _eventBus;
     private readonly IDisposable _subscription;
 
@@ -28,17 +30,32 @@ public sealed class ClientsView : UserControl, IThemeableView
     private readonly DataGridView _grid = new();
     private readonly Label _emptyStateLabel = new();
 
+    private readonly Panel _detailPanel = new();
+    private readonly Panel _detailTopRule = new();
+    private readonly Label _detailSectionLabel = new();
+    private readonly Panel _detailRule = new();
+    private readonly Label _detailEmptyLabel = new();
+    private readonly Panel _detailContent = new();
+    private readonly Label _detailTitleLabel = new();
+    private readonly FlowLayoutPanel _detailMetricsFlow = new();
+    private readonly List<(Label Caption, Label Value)> _metricCards = [];
+
     private readonly List<Client> _loadedClients = [];
+    private int? _selectedClientId;
+    private ClientFinancialSummary? _selectedSummary;
+    private string _currencySymbol = "₱";
+    private bool _suppressSelectionChange;
     private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
     private TypographyRegistry? _typography;
     private int _hoveredRowIndex = -1;
 
-    public ClientsView(IClientService clientService, IEventBus eventBus)
+    public ClientsView(IClientService clientService, IEventBus eventBus, IStudioService? studioService = null)
     {
         ArgumentNullException.ThrowIfNull(clientService);
         ArgumentNullException.ThrowIfNull(eventBus);
 
         _clientService = clientService;
+        _studioService = studioService;
         _eventBus = eventBus;
 
         DoubleBuffered = true;
@@ -95,8 +112,11 @@ public sealed class ClientsView : UserControl, IThemeableView
         _grid.Dock = DockStyle.Fill;
         _grid.ReadOnly = true;
         _grid.AutoGenerateColumns = false;
+        _grid.MultiSelect = false;
+        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _grid.CellClick += OnGridCellClick;
         _grid.CellDoubleClick += OnGridCellDoubleClick;
+        _grid.SelectionChanged += OnGridSelectionChanged;
         _grid.CellMouseEnter += OnGridCellMouseEnter;
         _grid.CellMouseLeave += OnGridCellMouseLeave;
         _grid.KeyDown += OnGridKeyDown;
@@ -118,7 +138,10 @@ public sealed class ClientsView : UserControl, IThemeableView
         gridHost.Controls.Add(_grid);
         gridHost.Controls.Add(_emptyStateLabel);
 
+        ConfigureDetailDrawer();
+
         Controls.Add(gridHost);
+        Controls.Add(_detailPanel);
         Controls.Add(_bannerLabel);
         Controls.Add(_toolbarPanel);
         Controls.Add(_sectionRule);
@@ -133,11 +156,33 @@ public sealed class ClientsView : UserControl, IThemeableView
 
     internal IReadOnlyList<Client> LoadedClients => _loadedClients;
 
+    internal ClientFinancialSummary? SelectedClientSummaryForTest => _selectedSummary;
+
     internal void SetSearchForTest(string search, bool includeArchived)
     {
         _searchInput.Value = search;
         _showArchivedCheck.Checked = includeArchived;
         RefreshClients();
+    }
+
+    internal bool SelectClientByIdForTest(int clientId)
+    {
+        var idx = _loadedClients.FindIndex(c => c.Id == clientId);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        _suppressSelectionChange = true;
+        if (_grid.Rows.Count > idx)
+        {
+            _grid.ClearSelection();
+            _grid.Rows[idx].Selected = true;
+        }
+        _selectedClientId = clientId;
+        _suppressSelectionChange = false;
+        LoadSelectedClientDetail();
+        return true;
     }
 
     internal bool ToggleArchiveClientByIdForTest(int clientId)
@@ -154,6 +199,16 @@ public sealed class ClientsView : UserControl, IThemeableView
     public void RefreshClients()
     {
         _bannerLabel.Visible = false;
+
+        if (_studioService is not null)
+        {
+            var profileRes = _studioService.GetProfile();
+            if (profileRes.IsSuccess && profileRes.Data is not null && !string.IsNullOrWhiteSpace(profileRes.Data.CurrencySymbol))
+            {
+                _currencySymbol = profileRes.Data.CurrencySymbol;
+            }
+        }
+
         var result = _clientService.ListClients(_searchInput.Value, _showArchivedCheck.Checked);
         if (!result.IsSuccess || result.Data is null)
         {
@@ -161,10 +216,13 @@ public sealed class ClientsView : UserControl, IThemeableView
             return;
         }
 
+        var previousSelectedId = _selectedClientId;
+
         _loadedClients.Clear();
         _loadedClients.AddRange(result.Data);
 
         _hoveredRowIndex = -1;
+        _suppressSelectionChange = true;
         _grid.Rows.Clear();
         foreach (var client in _loadedClients)
         {
@@ -180,6 +238,28 @@ public sealed class ClientsView : UserControl, IThemeableView
 
         _emptyStateLabel.Visible = _loadedClients.Count == 0;
         _grid.Visible = _loadedClients.Count > 0;
+
+        var selectedIdx = previousSelectedId.HasValue
+            ? _loadedClients.FindIndex(c => c.Id == previousSelectedId.Value)
+            : -1;
+        if (selectedIdx < 0 && _loadedClients.Count > 0)
+        {
+            selectedIdx = 0;
+        }
+
+        if (selectedIdx >= 0 && _grid.Rows.Count > selectedIdx)
+        {
+            _grid.ClearSelection();
+            _grid.Rows[selectedIdx].Selected = true;
+            _selectedClientId = _loadedClients[selectedIdx].Id;
+        }
+        else
+        {
+            _selectedClientId = null;
+        }
+        _suppressSelectionChange = false;
+
+        LoadSelectedClientDetail();
     }
 
     public void OpenNewClientModal()
@@ -231,6 +311,7 @@ public sealed class ClientsView : UserControl, IThemeableView
 
         HairlineGridStyler.Apply(_grid, palette, typography);
         ApplyColumnSpecificTypography(palette, typography);
+        ApplyDetailDrawerTheme(palette, typography);
     }
 
     public bool TrySaveChanges() => true;
@@ -343,6 +424,173 @@ public sealed class ClientsView : UserControl, IThemeableView
         {
             _ = ExecuteArchiveToggle(client);
         }
+        else
+        {
+            _selectedClientId = client.Id;
+            LoadSelectedClientDetail();
+        }
+    }
+
+    private void OnGridSelectionChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSelectionChange || _grid.SelectedRows.Count == 0)
+        {
+            return;
+        }
+
+        var idx = _grid.SelectedRows[0].Index;
+        if (idx < 0 || idx >= _loadedClients.Count)
+        {
+            return;
+        }
+
+        var nextId = _loadedClients[idx].Id;
+        if (nextId != _selectedClientId)
+        {
+            _selectedClientId = nextId;
+            LoadSelectedClientDetail();
+        }
+    }
+
+    private void ConfigureDetailDrawer()
+    {
+        _detailPanel.Dock = DockStyle.Bottom;
+        _detailPanel.Height = 148;
+        _detailPanel.Padding = new Padding(0, 8, 0, 0);
+
+        _detailTopRule.Dock = DockStyle.Top;
+        _detailTopRule.Height = 1;
+
+        _detailSectionLabel.Location = new Point(0, 10);
+        _detailSectionLabel.AutoSize = true;
+
+        _detailRule.Location = new Point(0, 32);
+        _detailRule.Size = new Size(900, 1);
+        _detailRule.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+        _detailEmptyLabel.Location = new Point(0, 48);
+        _detailEmptyLabel.AutoSize = true;
+        _detailEmptyLabel.Text = "Select a client row to inspect project counts, billed totals, and unpaid balance.";
+
+        _detailContent.Location = new Point(0, 40);
+        _detailContent.Size = new Size(920, 100);
+        _detailContent.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _detailContent.Visible = false;
+
+        _detailTitleLabel.Location = new Point(0, 0);
+        _detailTitleLabel.AutoSize = true;
+
+        _detailMetricsFlow.Location = new Point(0, 28);
+        _detailMetricsFlow.Size = new Size(920, 68);
+        _detailMetricsFlow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _detailMetricsFlow.FlowDirection = FlowDirection.LeftToRight;
+        _detailMetricsFlow.WrapContents = false;
+
+        string[] captions = ["PROJECTS (ACTIVE / TOTAL)", "TOTAL BILLED", "TOTAL PAID", "UNPAID BALANCE"];
+        foreach (var caption in captions)
+        {
+            var card = new Panel
+            {
+                Size = new Size(204, 60),
+                Margin = new Padding(0, 0, 14, 0),
+                Padding = new Padding(10, 6, 10, 6)
+            };
+            var capLabel = new Label
+            {
+                Location = new Point(10, 6),
+                AutoSize = true,
+                Text = caption
+            };
+            var valLabel = new Label
+            {
+                Location = new Point(10, 26),
+                AutoSize = true,
+                Text = "—"
+            };
+            card.Controls.Add(capLabel);
+            card.Controls.Add(valLabel);
+            _metricCards.Add((capLabel, valLabel));
+            _detailMetricsFlow.Controls.Add(card);
+        }
+
+        _detailContent.Controls.Add(_detailTitleLabel);
+        _detailContent.Controls.Add(_detailMetricsFlow);
+
+        _detailPanel.Controls.Add(_detailContent);
+        _detailPanel.Controls.Add(_detailEmptyLabel);
+        _detailPanel.Controls.Add(_detailRule);
+        _detailPanel.Controls.Add(_detailSectionLabel);
+        _detailPanel.Controls.Add(_detailTopRule);
+    }
+
+    private void ApplyDetailDrawerTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
+    {
+        _detailPanel.BackColor = palette.Background;
+        _detailTopRule.BackColor = palette.Gray200;
+        _detailSectionLabel.Font = typography.SectionHeader;
+        _detailSectionLabel.ForeColor = palette.TextMuted;
+        _detailSectionLabel.BackColor = palette.Background;
+        _detailSectionLabel.Text = typography.FormatDisplayText("02 — client detail");
+        _detailRule.BackColor = palette.Gray200;
+
+        _detailEmptyLabel.Font = typography.SmallUI;
+        _detailEmptyLabel.ForeColor = palette.Gray500;
+        _detailEmptyLabel.BackColor = palette.Background;
+
+        _detailContent.BackColor = palette.Background;
+        _detailTitleLabel.Font = typography.Heading2;
+        _detailTitleLabel.ForeColor = palette.Ink;
+        _detailTitleLabel.BackColor = palette.Background;
+
+        _detailMetricsFlow.BackColor = palette.Background;
+        foreach (var (caption, value) in _metricCards)
+        {
+            if (caption.Parent is Panel card)
+            {
+                card.BackColor = palette.Gray50;
+            }
+            caption.Font = typography.MicroLabel;
+            caption.ForeColor = palette.TextMuted;
+            caption.BackColor = palette.Gray50;
+
+            value.Font = typography.Heading2;
+            value.ForeColor = palette.Ink;
+            value.BackColor = palette.Gray50;
+        }
+    }
+
+    private void LoadSelectedClientDetail()
+    {
+        if (!_selectedClientId.HasValue)
+        {
+            _selectedSummary = null;
+            _detailContent.Visible = false;
+            _detailEmptyLabel.Visible = true;
+            return;
+        }
+
+        var summaryRes = _clientService.GetClientSummary(_selectedClientId.Value);
+        if (!summaryRes.IsSuccess || summaryRes.Data is null)
+        {
+            _selectedSummary = null;
+            _detailContent.Visible = false;
+            _detailEmptyLabel.Visible = true;
+            return;
+        }
+
+        var summary = summaryRes.Data;
+        _selectedSummary = summary;
+        _detailEmptyLabel.Visible = false;
+        _detailContent.Visible = true;
+
+        _detailTitleLabel.Text = string.IsNullOrWhiteSpace(summary.CompanyName)
+            ? summary.FullName
+            : $"{summary.FullName} · {summary.CompanyName}";
+
+        _metricCards[0].Value.Text = $"{summary.ActiveProjectsCount} / {summary.TotalProjectsCount}";
+        _metricCards[1].Value.Text = $"{_currencySymbol}{summary.TotalBilledAmount.ToString("N2", CultureInfo.InvariantCulture)}";
+        _metricCards[2].Value.Text = $"{_currencySymbol}{summary.TotalPaidAmount.ToString("N2", CultureInfo.InvariantCulture)}";
+        _metricCards[3].Value.Text = $"{_currencySymbol}{summary.TotalUnpaidBalance.ToString("N2", CultureInfo.InvariantCulture)}";
     }
 
     private void OnGridCellDoubleClick(object? sender, DataGridViewCellEventArgs e)
@@ -434,13 +682,23 @@ public sealed class ClientsView : UserControl, IThemeableView
         }
 
         if (envelope.EventType is not (
+            DomainEventTypes.StudioProfileUpdated or
+            DomainEventTypes.StudioDatabaseRestored or
+            DomainEventTypes.SystemDatabaseInitialized or
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
             DomainEventTypes.ClientRecordArchived or
             DomainEventTypes.ClientRecordUnarchived or
             DomainEventTypes.ProjectRecordCreated or
             DomainEventTypes.ProjectRecordUpdated or
-            DomainEventTypes.ProjectStatusChanged))
+            DomainEventTypes.ProjectStatusChanged or
+            DomainEventTypes.InvoiceRecordCreated or
+            DomainEventTypes.InvoiceRecordUpdated or
+            DomainEventTypes.InvoiceStatusIssued or
+            DomainEventTypes.InvoiceStatusVoided or
+            DomainEventTypes.InvoiceStatusOverdueDetected or
+            DomainEventTypes.InvoicePaymentRecorded or
+            DomainEventTypes.InvoiceStatusPaidInFull))
         {
             return;
         }

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
+using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Models;
 using StudioBench.Services.Validation;
@@ -35,12 +36,79 @@ public sealed class ClientService : IClientService
             var clients = _repository.ListClients(search, includeArchived);
             return ServiceResult<IReadOnlyList<Client>>.Ok(clients);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked listing clients.", ex);
+            return ServiceResult<IReadOnlyList<Client>>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError("SQLite error listing clients.", ex);
             return ServiceResult<IReadOnlyList<Client>>.Fail(
                 ErrorCodes.StorageIo,
                 "Unable to list clients.");
+        }
+    }
+
+    public ServiceResult<Client> GetClientById(int clientId)
+    {
+        try
+        {
+            var client = _repository.GetById(clientId);
+            if (client is null)
+            {
+                return ServiceResult<Client>.Fail(
+                    ErrorCodes.NotFound,
+                    $"Client {clientId} was not found.");
+            }
+
+            return ServiceResult<Client>.Ok(client);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked loading client {clientId}.", ex);
+            return ServiceResult<Client>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
+        catch (SqliteException ex)
+        {
+            _logger?.LogError($"SQLite error loading client {clientId}.", ex);
+            return ServiceResult<Client>.Fail(
+                ErrorCodes.StorageIo,
+                "Unable to load client record.");
+        }
+    }
+
+    public ServiceResult<ClientFinancialSummary> GetClientSummary(int clientId)
+    {
+        try
+        {
+            var summary = _repository.GetSummary(clientId);
+            if (summary is null)
+            {
+                return ServiceResult<ClientFinancialSummary>.Fail(
+                    ErrorCodes.NotFound,
+                    $"Client {clientId} was not found.");
+            }
+
+            return ServiceResult<ClientFinancialSummary>.Ok(summary);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked loading summary for client {clientId}.", ex);
+            return ServiceResult<ClientFinancialSummary>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
+        catch (SqliteException ex)
+        {
+            _logger?.LogError($"SQLite error loading summary for client {clientId}.", ex);
+            return ServiceResult<ClientFinancialSummary>.Fail(
+                ErrorCodes.StorageIo,
+                "Unable to load client financial summary.");
         }
     }
 
@@ -141,7 +209,6 @@ public sealed class ClientService : IClientService
             {
                 EventId = Guid.NewGuid(),
                 EventType = eventType,
-                SchemaVersion = "1.0",
                 OccurredAt = _dateProvider.UtcNow,
                 Source = DomainEventSources.ClientService,
                 Payload = new Dictionary<string, object?>
@@ -168,7 +235,6 @@ public sealed class ClientService : IClientService
         {
             EventId = Guid.NewGuid(),
             EventType = eventType,
-            SchemaVersion = "1.0",
             OccurredAt = _dateProvider.UtcNow,
             Source = DomainEventSources.ClientService,
             Payload = new Dictionary<string, object?>

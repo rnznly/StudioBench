@@ -1,7 +1,7 @@
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Canonical Stage 1 error codes returned via <c>ErrorResponse.ErrorCode</c>.
+/// Canonical Stage 1 + Stage 2 error codes returned via <c>ErrorResponse.ErrorCode</c>.
 /// </summary>
 public static class ErrorCodes
 {
@@ -16,6 +16,8 @@ public static class ErrorCodes
     public const string InvoiceEmpty = "ERR_INVOICE_EMPTY";
     public const string OverpaymentNotAllowed = "ERR_OVERPAYMENT_NOT_ALLOWED";
     public const string InvalidStateTransition = "ERR_INVALID_STATE_TRANSITION";
+    public const string InvalidBackupFile = "ERR_INVALID_BACKUP_FILE";
+    public const string DatabaseLocked = "ERR_DATABASE_LOCKED";
     public const string StorageIo = "ERR_STORAGE_IO";
 
     public static readonly IReadOnlyList<string> All =
@@ -27,6 +29,8 @@ public static class ErrorCodes
         InvoiceEmpty,
         OverpaymentNotAllowed,
         InvalidStateTransition,
+        InvalidBackupFile,
+        DatabaseLocked,
         StorageIo
     ];
 }

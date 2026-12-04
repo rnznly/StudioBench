@@ -666,3 +666,89 @@ public static class HairlineGridStyler
         }
     }
 }
+
+/// <summary>
+/// Compact monochrome toggle pill button for multi-status filtering in workspace views.
+/// </summary>
+public sealed class MonochromeFilterPill : Button
+{
+    private readonly string _label;
+    private readonly Action _onClick;
+    private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
+    private TypographyRegistry? _typography;
+    private bool _selected;
+    private bool _hovered;
+
+    public MonochromeFilterPill(string label, Action onClick)
+    {
+        _label = label;
+        _onClick = onClick;
+        Text = label;
+        AutoSize = false;
+        Height = 26;
+        Width = Math.Max(54, (label.Length * 7) + 22);
+        Margin = new Padding(0, 0, 6, 4);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+        UseVisualStyleBackColor = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    public void SetSelected(bool selected)
+    {
+        _selected = selected;
+        if (_typography is not null)
+        {
+            Font = _selected ? _typography.MicroLabelBold : _typography.MicroLabel;
+        }
+        Invalidate();
+    }
+
+    public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
+    {
+        _palette = palette;
+        _typography = typography;
+        Font = _selected ? typography.MicroLabelBold : typography.MicroLabel;
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hovered = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hovered = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        _onClick();
+        base.OnClick(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var g = pevent.Graphics;
+        g.Clear(Parent?.BackColor ?? _palette.Background);
+
+        var fill = _selected ? _palette.Gray100 : (_hovered ? _palette.Gray50 : _palette.Background);
+        var border = _selected || Focused ? _palette.Ink : _palette.ControlBorder;
+        var fg = _selected || _hovered ? _palette.Ink : _palette.TextMuted;
+        RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, 1f);
+
+        TextRenderer.DrawText(
+            g,
+            _label,
+            Font,
+            ClientRectangle,
+            fg,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+    }
+}

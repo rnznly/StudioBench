@@ -4,7 +4,7 @@ using StudioBench.Models;
 namespace StudioBench.Services;
 
 /// <summary>
-/// Exposes the frozen Stage 1 contract metadata, code catalogs, and service interfaces.
+/// Exposes the Stage 2 contract metadata, code catalogs, and service interfaces.
 /// </summary>
 public sealed class ContractCatalogService : IContractCatalogService
 {
@@ -13,6 +13,7 @@ public sealed class ContractCatalogService : IContractCatalogService
         nameof(IAppBootstrapService),
         nameof(IContractCatalogService),
         nameof(IDatabaseInitializer),
+        nameof(IDatabaseHealthService),
         nameof(IEventBus),
         nameof(IAppLogger),
         nameof(IDateProvider),
@@ -28,8 +29,8 @@ public sealed class ContractCatalogService : IContractCatalogService
     {
         var catalog = new ContractCatalog
         {
-            ContractVersion = "1.0.3-stage1",
-            EventEnvelopeSchemaVersion = "1.0",
+            ContractVersion = "1.0.3-stage2",
+            EventEnvelopeSchemaVersion = "2.0",
             ErrorCodes = StudioBench.Contracts.ErrorCodes.All,
             ValidationRuleCodes = StudioBench.Contracts.ValidationRuleCodes.All,
             EventTypes = DomainEventTypes.All,

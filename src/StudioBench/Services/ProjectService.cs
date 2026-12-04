@@ -253,7 +253,6 @@ public sealed class ProjectService : IProjectService
             {
                 EventId = Guid.NewGuid(),
                 EventType = DomainEventTypes.ProjectRevisionLogged,
-                SchemaVersion = "1.0",
                 OccurredAt = _dateProvider.UtcNow,
                 Source = DomainEventSources.ProjectService,
                 Payload = new Dictionary<string, object?>
@@ -272,7 +271,6 @@ public sealed class ProjectService : IProjectService
                 {
                     EventId = Guid.NewGuid(),
                     EventType = DomainEventTypes.ProjectRevisionLimitExceeded,
-                    SchemaVersion = "1.0",
                     OccurredAt = _dateProvider.UtcNow,
                     Source = DomainEventSources.ProjectService,
                     Payload = new Dictionary<string, object?>
@@ -346,7 +344,6 @@ public sealed class ProjectService : IProjectService
             {
                 EventId = Guid.NewGuid(),
                 EventType = DomainEventTypes.ProjectDeliverableCreated,
-                SchemaVersion = "1.0",
                 OccurredAt = _dateProvider.UtcNow,
                 Source = DomainEventSources.ProjectService,
                 Payload = new Dictionary<string, object?>
@@ -385,7 +382,6 @@ public sealed class ProjectService : IProjectService
             {
                 EventId = Guid.NewGuid(),
                 EventType = DomainEventTypes.ProjectDeliverableToggled,
-                SchemaVersion = "1.0",
                 OccurredAt = _dateProvider.UtcNow,
                 Source = DomainEventSources.ProjectService,
                 Payload = new Dictionary<string, object?>
@@ -424,7 +420,6 @@ public sealed class ProjectService : IProjectService
             {
                 EventId = Guid.NewGuid(),
                 EventType = DomainEventTypes.ProjectDeliverableDeleted,
-                SchemaVersion = "1.0",
                 OccurredAt = _dateProvider.UtcNow,
                 Source = DomainEventSources.ProjectService,
                 Payload = new Dictionary<string, object?>
@@ -451,7 +446,6 @@ public sealed class ProjectService : IProjectService
         {
             EventId = Guid.NewGuid(),
             EventType = eventType,
-            SchemaVersion = "1.0",
             OccurredAt = _dateProvider.UtcNow,
             Source = DomainEventSources.ProjectService,
             Payload = new Dictionary<string, object?>
@@ -471,7 +465,6 @@ public sealed class ProjectService : IProjectService
         {
             EventId = Guid.NewGuid(),
             EventType = DomainEventTypes.ProjectStatusChanged,
-            SchemaVersion = "1.0",
             OccurredAt = _dateProvider.UtcNow,
             Source = DomainEventSources.ProjectService,
             Payload = new Dictionary<string, object?>

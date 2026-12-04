@@ -14,9 +14,9 @@ namespace StudioBench.Tests;
 public sealed class SolutionScaffoldSmokeTests
 {
     [Fact]
-    public void FrozenCodeCatalogs_MatchExactStage1CountsAndValues()
+    public void FrozenCodeCatalogs_MatchExactStage2CountsAndValues()
     {
-        Assert.Equal(8, ErrorCodes.All.Count);
+        Assert.Equal(10, ErrorCodes.All.Count);
         Assert.Contains("ERR_VALIDATION_FAILED", ErrorCodes.All);
         Assert.Contains("ERR_NOT_FOUND", ErrorCodes.All);
         Assert.Contains("ERR_DUPLICATE_INVOICE_NO", ErrorCodes.All);
@@ -24,6 +24,8 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Contains("ERR_INVOICE_EMPTY", ErrorCodes.All);
         Assert.Contains("ERR_OVERPAYMENT_NOT_ALLOWED", ErrorCodes.All);
         Assert.Contains("ERR_INVALID_STATE_TRANSITION", ErrorCodes.All);
+        Assert.Contains("ERR_INVALID_BACKUP_FILE", ErrorCodes.All);
+        Assert.Contains("ERR_DATABASE_LOCKED", ErrorCodes.All);
         Assert.Contains("ERR_STORAGE_IO", ErrorCodes.All);
 
         Assert.Equal(9, ValidationRuleCodes.All.Count);
@@ -37,10 +39,10 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Contains("REQUIRED_TABLES", ValidationRuleCodes.All);
         Assert.Contains("EMPTY_DATASET", ValidationRuleCodes.All);
 
-        Assert.Equal(21, DomainEventTypes.All.Count);
-        Assert.Equal(6, DomainEventSources.All.Count);
+        Assert.Equal(25, DomainEventTypes.All.Count);
+        Assert.Equal(7, DomainEventSources.All.Count);
         Assert.Equal(
-            ["DatabaseInitializer", "StudioService", "ClientService", "ProjectService", "InvoiceService", "PdfExportService"],
+            ["DatabaseInitializer", "AppLogger", "StudioService", "ClientService", "ProjectService", "InvoiceService", "PdfExportService"],
             DomainEventSources.All);
     }
 
@@ -55,7 +57,7 @@ public sealed class SolutionScaffoldSmokeTests
             Source = DomainEventSources.StudioService,
             CorrelationId = null
         };
-        Assert.Equal("1.0", envelope.SchemaVersion);
+        Assert.Equal("2.0", envelope.SchemaVersion);
 
         var camelCaseOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         var serializedWithoutCorrelation = JsonSerializer.Serialize(envelope, camelCaseOptions);
@@ -100,12 +102,12 @@ public sealed class SolutionScaffoldSmokeTests
         var invoice = new Invoice();
         Assert.Equal("₱", invoice.CurrencySymbol);
 
-        Assert.Equal("1.0.3-stage1", new BootstrapRuntimeInfo().ContractVersion);
-        Assert.Equal("1.0.3-stage1", new ContractCatalog().ContractVersion);
+        Assert.Equal("1.0.3-stage2", new BootstrapRuntimeInfo().ContractVersion);
+        Assert.Equal("1.0.3-stage2", new ContractCatalog().ContractVersion);
     }
 
     [Fact]
-    public void FrozenServiceSignatures_IncludeReconciledStage1Contracts()
+    public void FrozenServiceSignatures_IncludeReconciledStage2Contracts()
     {
         Assert.Equal(
             typeof(ServiceResult<StudioProfile>),
@@ -114,17 +116,35 @@ public sealed class SolutionScaffoldSmokeTests
             typeof(ServiceResult<ExportResult>),
             typeof(IStudioService).GetMethod(nameof(IStudioService.ExportBackup), [typeof(string)])!.ReturnType);
         Assert.Equal(
+            typeof(ServiceResult<SystemHealth>),
+            typeof(IStudioService).GetMethod(nameof(IStudioService.RestoreDatabaseBackup), [typeof(string)])!.ReturnType);
+        Assert.Equal(
             typeof(ServiceResult<Client>),
             typeof(IClientService).GetMethod(nameof(IClientService.UnarchiveClient), [typeof(int)])!.ReturnType);
         Assert.Equal(
+            typeof(ServiceResult<ClientFinancialSummary>),
+            typeof(IClientService).GetMethod(nameof(IClientService.GetClientSummary), [typeof(int)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<Project>),
+            typeof(IProjectService).GetMethod(nameof(IProjectService.GetProjectById), [typeof(int)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult),
+            typeof(IProjectService).GetMethod(nameof(IProjectService.DeleteDeliverable), [typeof(int)])!.ReturnType);
+        Assert.Equal(
             typeof(ServiceResult<Invoice>),
             typeof(IInvoiceService).GetMethod(nameof(IInvoiceService.UpdateDraftInvoice), [typeof(int), typeof(CreateInvoiceRequest)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<Invoice>),
+            typeof(IInvoiceService).GetMethod(nameof(IInvoiceService.VoidInvoice), [typeof(int), typeof(string)])!.ReturnType);
         Assert.Equal(
             typeof(ServiceResult<int>),
             typeof(IInvoiceService).GetMethod(nameof(IInvoiceService.RefreshOverdueStatuses), Type.EmptyTypes)!.ReturnType);
         Assert.Equal(
             typeof(ServiceResult<ExportResult>),
             typeof(IPdfExportService).GetMethod(nameof(IPdfExportService.ExportInvoicePdf), [typeof(int), typeof(string)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<SystemHealth>),
+            typeof(IDatabaseHealthService).GetMethod(nameof(IDatabaseHealthService.GetSystemHealth), Type.EmptyTypes)!.ReturnType);
     }
 
     [Theory]
@@ -214,7 +234,7 @@ public sealed class SolutionScaffoldSmokeTests
             "StudioBench");
 
         Assert.Equal("StudioBench", result.Data!.AppName);
-        Assert.Equal("1.0.3-stage1", result.Data.ContractVersion);
+        Assert.Equal("1.0.3-stage2", result.Data.ContractVersion);
         Assert.Equal("net8.0-windows", result.Data.TargetFramework);
         Assert.True(result.Data.SchemaSqlPresent);
         Assert.True(result.Data.FontsDirectoryReady);
@@ -294,7 +314,7 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void ContractCatalogService_GetCatalog_ReturnsAll12FrozenInterfacesAnd21Stage1Events()
+    public void ContractCatalogService_GetCatalog_ReturnsAll13InterfacesAnd25Stage2Events()
     {
         var service = new ContractCatalogService();
         var result = service.GetCatalog();
@@ -303,8 +323,8 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.NotNull(result.Data);
 
         var catalog = result.Data!;
-        Assert.Equal("1.0.3-stage1", catalog.ContractVersion);
-        Assert.Equal("1.0", catalog.EventEnvelopeSchemaVersion);
+        Assert.Equal("1.0.3-stage2", catalog.ContractVersion);
+        Assert.Equal("2.0", catalog.EventEnvelopeSchemaVersion);
         Assert.Equal(ErrorCodes.All, catalog.ErrorCodes);
         Assert.Equal(ValidationRuleCodes.All, catalog.ValidationRuleCodes);
         Assert.Equal(DomainEventTypes.All, catalog.EventTypes);
@@ -312,8 +332,10 @@ public sealed class SolutionScaffoldSmokeTests
         var expectedEventTypes = new[]
         {
             "system.database.initialized",
+            "system.error.logged",
             "studio.profile.updated",
             "studio.backup.created",
+            "studio.database.restored",
             "client.record.created",
             "client.record.updated",
             "client.record.archived",
@@ -325,22 +347,25 @@ public sealed class SolutionScaffoldSmokeTests
             "project.revision.limit_exceeded",
             "project.deliverable.created",
             "project.deliverable.toggled",
+            "project.deliverable.deleted",
             "invoice.record.created",
             "invoice.record.updated",
             "invoice.status.issued",
+            "invoice.status.voided",
             "invoice.status.overdue_detected",
             "invoice.payment.recorded",
             "invoice.status.paid_in_full",
             "invoice.pdf.exported"
         };
         Assert.Equal(expectedEventTypes, catalog.EventTypes);
-        Assert.Equal(12, catalog.ServiceInterfaces.Count);
+        Assert.Equal(13, catalog.ServiceInterfaces.Count);
 
         var expectedInterfaces = new[]
         {
             nameof(IAppBootstrapService),
             nameof(IContractCatalogService),
             nameof(IDatabaseInitializer),
+            nameof(IDatabaseHealthService),
             nameof(IEventBus),
             nameof(IAppLogger),
             nameof(IDateProvider),

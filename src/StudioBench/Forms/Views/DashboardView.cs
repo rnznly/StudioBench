@@ -87,7 +87,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         _quickAddInvoiceBtn.Size = new Size(108, 26);
         _quickAddClientBtn.Click += (_, _) => QuickAddClientRequested?.Invoke(this, EventArgs.Empty);
         _quickAddProjectBtn.Click += (_, _) => QuickAddProjectRequested?.Invoke(this, EventArgs.Empty);
-        _quickAddInvoiceBtn.Click += (_, _) => DrillDownRequested?.Invoke(this, ("invoices", null));
+        _quickAddInvoiceBtn.Click += (_, _) => QuickAddInvoiceRequested?.Invoke(this, EventArgs.Empty);
         quickBar.Controls.Add(_quickAddClientBtn);
         quickBar.Controls.Add(_quickAddProjectBtn);
         quickBar.Controls.Add(_quickAddInvoiceBtn);
@@ -171,6 +171,8 @@ public sealed class DashboardView : UserControl, IThemeableView
     public event EventHandler? QuickAddClientRequested;
 
     public event EventHandler? QuickAddProjectRequested;
+
+    public event EventHandler? QuickAddInvoiceRequested;
 
     public bool HasUnsavedChanges => false;
 
@@ -508,6 +510,7 @@ public sealed class DashboardView : UserControl, IThemeableView
 
         if (envelope.EventType is not (
             DomainEventTypes.StudioProfileUpdated or
+            DomainEventTypes.StudioDatabaseRestored or
             DomainEventTypes.SystemDatabaseInitialized or
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
@@ -522,6 +525,7 @@ public sealed class DashboardView : UserControl, IThemeableView
             DomainEventTypes.InvoiceRecordCreated or
             DomainEventTypes.InvoiceRecordUpdated or
             DomainEventTypes.InvoiceStatusIssued or
+            DomainEventTypes.InvoiceStatusVoided or
             DomainEventTypes.InvoiceStatusOverdueDetected or
             DomainEventTypes.InvoicePaymentRecorded or
             DomainEventTypes.InvoiceStatusPaidInFull))

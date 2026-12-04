@@ -181,7 +181,7 @@ public sealed class Phase2QaAuditTests
             isP2BBackendWired: true);
         var info = bootstrap.GetRuntimeInfo();
         Assert.True(info.IsSuccess);
-        Assert.Equal("1.0.3-stage1", info.Data!.ContractVersion);
+        Assert.Equal("1.0.3-stage2", info.Data!.ContractVersion);
         Assert.True(info.Data.SchemaSqlPresent);
         Assert.True(info.Data.FontsDirectoryReady);
         Assert.True(info.Data.IsP2BBackendWired);

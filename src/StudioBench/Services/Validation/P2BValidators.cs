@@ -47,9 +47,33 @@ public static partial class P2BValidators
     public static IReadOnlyList<FieldError> ValidateBackupPath(
         string? rawPath,
         SqliteConnectionFactory connectionFactory,
-        out string fullDestinationPath)
+        out string fullDestinationPath) =>
+        ValidateDatabaseFilePath(
+            rawPath,
+            "destinationPath",
+            "Backup destination path",
+            connectionFactory,
+            out fullDestinationPath);
+
+    public static IReadOnlyList<FieldError> ValidateRestorePath(
+        string? rawPath,
+        SqliteConnectionFactory connectionFactory,
+        out string fullSourcePath) =>
+        ValidateDatabaseFilePath(
+            rawPath,
+            "sourceBackupPath",
+            "Restore backup path",
+            connectionFactory,
+            out fullSourcePath);
+
+    private static IReadOnlyList<FieldError> ValidateDatabaseFilePath(
+        string? rawPath,
+        string fieldName,
+        string displayName,
+        SqliteConnectionFactory connectionFactory,
+        out string fullPath)
     {
-        fullDestinationPath = string.Empty;
+        fullPath = string.Empty;
         var errors = new List<FieldError>();
         var trimmed = InputSanitizer.TrimRequired(rawPath);
 
@@ -57,9 +81,9 @@ public static partial class P2BValidators
         {
             errors.Add(new FieldError
             {
-                Field = "destinationPath",
+                Field = fieldName,
                 Rule = ValidationRuleCodes.Required,
-                Message = "Backup destination path is required."
+                Message = $"{displayName} is required."
             });
             return errors;
         }
@@ -68,9 +92,9 @@ public static partial class P2BValidators
         {
             errors.Add(new FieldError
             {
-                Field = "destinationPath",
+                Field = fieldName,
                 Rule = ValidationRuleCodes.Pattern,
-                Message = "Backup file path must end with .db or .sqlite."
+                Message = "Database file path must end with .db or .sqlite."
             });
             return errors;
         }
@@ -82,22 +106,22 @@ public static partial class P2BValidators
             {
                 errors.Add(new FieldError
                 {
-                    Field = "destinationPath",
+                    Field = fieldName,
                     Rule = ValidationRuleCodes.Pattern,
-                    Message = "Backup destination path cannot resolve to the active studio database."
+                    Message = $"{displayName} cannot resolve to the active studio database."
                 });
                 return errors;
             }
 
-            fullDestinationPath = resolved;
+            fullPath = resolved;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             errors.Add(new FieldError
             {
-                Field = "destinationPath",
+                Field = fieldName,
                 Rule = ValidationRuleCodes.Pattern,
-                Message = "Backup destination path is not a valid local file path."
+                Message = $"{displayName} is not a valid local file path."
             });
         }
 
