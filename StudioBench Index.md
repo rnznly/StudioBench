@@ -95,10 +95,23 @@ Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices
 
 | Slice / File | Purpose | Status |
 | :--- | :--- | :--- |
-| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active (P2A–P2C Merged — P2D Gate B Complete)` |
+| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Complete (P2A–P2D Merged — PR #12 / 3708dd7)` |
 | [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi]] | P2A frozen contracts & solution scaffold (`1.0.3-p2a`, `3` paths / `3` ops, `21` schemas, `21` events; `p2a_openapi.yaml` synced 1-to-1) | `Merged & Reconciled (PR #3 / 3b5c87e + PR #4/#5)` |
 | [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue]] | GitHub issue (`feat/p2a-solution-scaffold`) for Reenznly (`@rnznly`) | `Merged & Reconciled (PR #3 / 3b5c87e)` |
 | [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.3-p2b`, `8` paths / `10` ops incl. `unarchiveClient`, `13` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `7` active events; `p2b_openapi.yaml` synced 1-to-1) | `Merged (PR #6 & PR #7 / f8df0c5)` |
 | [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | GitHub issue (`feat/p2b-core-backend`, Issue `#1`, Track B1 Sam Hambunan `@SamHambunan` [incl. `SolutionScaffoldSmokeTests.cs`] + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Merged (PR #7 / f8df0c5)` |
 | [[Contracts/Phase 2/P2C/p2c_github_issue\|p2c_github_issue]] | GitHub issue (`feat/p2c-ui-shell`, Issue `#9`) for WinForms shell, theme engine, bundled `.ttf` fonts, `DashboardView`, `ClientsView`, `SettingsView`, and `Program.cs` UI wiring (`@rnznly`) | `Merged (PR #11 / 80aff92)` |
-| [[Contracts/Phase 2/P2D/p2d_github_issue\|p2d_github_issue]] | GitHub issue (`feat/p2d-phase2-qa`, Issue `#10`) for Phase 2 Gate B QA, clean `%LocalAppData%\StudioBench\studio.db` checks, `1.0.3-p2b` parity, and `CodeAnastasyaMinimal` accessibility audit (`@tuboa2`) | `Active Gate B QA (Issue #10)` |
+| [[Contracts/Phase 2/P2D/p2d_github_issue\|p2d_github_issue]] | GitHub issue (`feat/p2d-phase2-qa`, Issue `#10`) for Phase 2 Gate B QA, clean `%LocalAppData%\StudioBench\studio.db` checks, `1.0.3-p2b` parity, and `CodeAnastasyaMinimal` accessibility audit (`@tuboa2`) | `Merged (PR #12 / 3708dd7)` |
+
+---
+
+## Phase 3 Execution Slice Contracts (P3A–P3C)
+
+With Phase 2 Gate B cleared (`PR #12` / `3708dd7`), Phase 3 executes sequentially (`P3A` → `P3B` → `P3C`) to deliver Stage 1–2 workflows, QuestPDF A4 export, staged SQLite restore, companion architecture docs (`01-SRS/`–`04-Wireframes/` + `testing-and-qa-stage-2.md`), and Stage 1–2 Gate B sign-off before Phase 4 (`feat/stage3-4-ops` & `chore/inno-setup`).
+
+| Slice / File | Purpose | Status |
+| :--- | :--- | :--- |
+| [[Contracts/Phase 3/phase_3_overview\|phase_3_overview]] | Phase 3 roadmap, dependency DAG, sequential `P3A` → `P3B` → `P3C` branch policy, `1.0.3-stage2` cutover rule, and strict slice boundaries | `Active (Ready to Issue)` |
+| [[Contracts/Phase 3/P3A/p3a_github_issue\|p3a_github_issue]] | GitHub issue (`feat/projects-revisions`) for Projects, Deliverables (`Add`/`Toggle`/`Delete`), Revisions (`+1` & `2px` `Ink` `! LIMIT EXCEEDED`), and `ProjectsView` (`@SamHambunan` Track A1 + `@rnznly` Track A2, QA `@tuboa2`) | `Ready to Issue` |
+| [[Contracts/Phase 3/P3B/p3b_github_issue\|p3b_github_issue]] | GitHub issue (`feat/invoices-pdf`, depends on `P3A`) for `1.0.3-stage2` cutover, Invoices, Draft Edit, Payments, Voiding, `RefreshOverdueStatuses()`, QuestPDF Light A4, Clients Detail Drawer, and Stage 2 DB Restore (`@SamHambunan` Track B1 + `@rnznly` Track B2, QA `@tuboa2`) | `Ready to Issue (Depends on P3A)` |
+| [[Contracts/Phase 3/P3C/p3c_github_issue\|p3c_github_issue]] | GitHub issue (`feat/p3c-phase3-qa`, depends on `P3A` + `P3B`) for Stage 1–2 Gate B QA (`Phase3QaAuditTests.cs`), companion docs (`01-SRS/`–`04-Wireframes/`, `testing-and-qa-stage-2.md`), and handoff sign-off (`@tuboa2`) | `Ready to Issue (Depends on P3A + P3B)` |
