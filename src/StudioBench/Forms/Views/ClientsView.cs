@@ -31,6 +31,7 @@ public sealed class ClientsView : UserControl, IThemeableView
     private readonly List<Client> _loadedClients = [];
     private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
     private TypographyRegistry? _typography;
+    private int _hoveredRowIndex = -1;
 
     public ClientsView(IClientService clientService, IEventBus eventBus)
     {
@@ -96,6 +97,9 @@ public sealed class ClientsView : UserControl, IThemeableView
         _grid.AutoGenerateColumns = false;
         _grid.CellClick += OnGridCellClick;
         _grid.CellDoubleClick += OnGridCellDoubleClick;
+        _grid.CellMouseEnter += OnGridCellMouseEnter;
+        _grid.CellMouseLeave += OnGridCellMouseLeave;
+        _grid.KeyDown += OnGridKeyDown;
         _grid.HandleCreated += (_, _) =>
         {
             if (_typography is not null)
@@ -346,6 +350,42 @@ public sealed class ClientsView : UserControl, IThemeableView
         {
             OpenEditClientModal(_loadedClients[e.RowIndex]);
         }
+    }
+
+    private void OnGridKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter && _grid.CurrentRow is { Index: >= 0 } row && row.Index < _loadedClients.Count)
+        {
+            e.Handled = true;
+            OpenEditClientModal(_loadedClients[row.Index]);
+        }
+    }
+
+    private void OnGridCellMouseEnter(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (e.RowIndex >= 0 && e.RowIndex < _grid.Rows.Count)
+        {
+            if (_hoveredRowIndex >= 0 && _hoveredRowIndex < _grid.Rows.Count)
+            {
+                _grid.Rows[_hoveredRowIndex].DefaultCellStyle.BackColor = _palette.Background;
+            }
+            _hoveredRowIndex = e.RowIndex;
+            _grid.Rows[_hoveredRowIndex].DefaultCellStyle.BackColor = _palette.HoverRowBack;
+        }
+
+        var isAction = e.RowIndex >= 0 && e.ColumnIndex >= 0 &&
+                       _grid.Columns[e.ColumnIndex].Name is "ColEdit" or "ColArchive";
+        _grid.Cursor = isAction ? Cursors.Hand : Cursors.Default;
+    }
+
+    private void OnGridCellMouseLeave(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (_hoveredRowIndex >= 0 && _hoveredRowIndex < _grid.Rows.Count)
+        {
+            _grid.Rows[_hoveredRowIndex].DefaultCellStyle.BackColor = _palette.Background;
+        }
+        _hoveredRowIndex = -1;
+        _grid.Cursor = Cursors.Default;
     }
 
     private void OpenEditClientModal(Client client)

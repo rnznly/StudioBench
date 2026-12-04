@@ -5,7 +5,7 @@ using StudioBench.UI;
 namespace StudioBench.Forms.Modals;
 
 /// <summary>
-/// Shared sizing and backdrop helpers for <c>CodeAnastasyaMinimal.md</c> §4.1 / §6.3.C modals.
+/// Shared sizing and non-activating translucent backdrop helpers for <c>CodeAnastasyaMinimal.md</c> §4.1 / §6.3.C modals.
 /// </summary>
 public static class ModalDialogHelper
 {
@@ -56,16 +56,10 @@ public static class ModalDialogHelper
             return modal.ShowDialog();
         }
 
-        using var backdrop = new Form
-        {
-            FormBorderStyle = FormBorderStyle.None,
-            StartPosition = FormStartPosition.Manual,
-            Bounds = owner.Bounds,
-            BackColor = owner.BackColor.GetBrightness() < 0.5f ? Color.FromArgb(244, 244, 245) : Color.FromArgb(10, 10, 10),
-            Opacity = 0.30,
-            ShowInTaskbar = false,
-            Enabled = false
-        };
+        // Enabled MUST remain true on owned Forms in WinForms; ShowWithoutActivation avoids stealing focus.
+        using var backdrop = new BackdropOverlayForm(
+            owner.Bounds,
+            owner.BackColor.GetBrightness() < 0.5f ? Color.FromArgb(244, 244, 245) : Color.FromArgb(10, 10, 10));
 
         backdrop.Show(owner);
         try
@@ -74,8 +68,28 @@ public static class ModalDialogHelper
         }
         finally
         {
-            backdrop.Close();
+            if (!backdrop.IsDisposed)
+            {
+                backdrop.Close();
+            }
         }
+    }
+
+    private sealed class BackdropOverlayForm : Form
+    {
+        public BackdropOverlayForm(Rectangle bounds, Color tint)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = bounds;
+            BackColor = tint;
+            Opacity = 0.30;
+            ShowInTaskbar = false;
+            ControlBox = false;
+            TabStop = false;
+        }
+
+        protected override bool ShowWithoutActivation => true;
     }
 }
 
@@ -100,7 +114,7 @@ public sealed class DirtyChangesPrompt : Form
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         AutoScroll = true;
-        Padding = new Padding(28);
+        Padding = new Padding(28, 24, 28, 24);
         BackColor = palette.Background;
         KeyPreview = true;
         DoubleBuffered = true;
@@ -111,8 +125,9 @@ public sealed class DirtyChangesPrompt : Form
             Font = typography.Heading2,
             ForeColor = palette.Ink,
             BackColor = palette.Background,
-            AutoSize = true,
-            Location = new Point(28, 24)
+            Dock = DockStyle.Top,
+            Height = 32,
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
         var bodyLabel = new Label
@@ -121,9 +136,10 @@ public sealed class DirtyChangesPrompt : Form
             Font = typography.BodyUI,
             ForeColor = palette.Gray500,
             BackColor = palette.Background,
-            MaximumSize = new Size(340, 0),
+            Dock = DockStyle.Top,
             AutoSize = true,
-            Location = new Point(28, 60)
+            MaximumSize = new Size(344, 0),
+            Padding = new Padding(0, 6, 0, 16)
         };
 
         var btnCancel = new MonochromeButton
@@ -134,6 +150,11 @@ public sealed class DirtyChangesPrompt : Form
             DialogResult = DialogResult.Cancel
         };
         btnCancel.ApplyTheme(palette, typography);
+        btnCancel.Click += (_, _) =>
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        };
 
         var btnDiscard = new MonochromeButton
         {
@@ -165,24 +186,23 @@ public sealed class DirtyChangesPrompt : Form
 
         var footer = new FlowLayoutPanel
         {
+            Dock = DockStyle.Top,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = true,
             AutoSize = true,
-            BackColor = palette.Background,
-            Location = new Point(28, 126),
-            Size = new Size(340, 40)
+            BackColor = palette.Background
         };
         footer.Controls.Add(btnSave);
         footer.Controls.Add(btnDiscard);
         footer.Controls.Add(btnCancel);
 
-        Controls.Add(titleLabel);
-        Controls.Add(bodyLabel);
         Controls.Add(footer);
+        Controls.Add(bodyLabel);
+        Controls.Add(titleLabel);
 
         AcceptButton = btnSave;
         CancelButton = btnCancel;
-        ModalDialogHelper.ClampModalToWorkingArea(this, null, 412, 196);
+        ModalDialogHelper.ClampModalToWorkingArea(this, null, 412, 206);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -200,7 +220,7 @@ public sealed class DirtyChangesPrompt : Form
     public static DialogResult ShowPrompt(Form? owner, CodeAnastasyaPalette palette, TypographyRegistry typography)
     {
         using var prompt = new DirtyChangesPrompt(palette, typography);
-        ModalDialogHelper.ClampModalToWorkingArea(prompt, owner, 412, 196);
+        ModalDialogHelper.ClampModalToWorkingArea(prompt, owner, 412, 206);
         return ModalDialogHelper.ShowWithBackdrop(prompt, owner);
     }
 }

@@ -449,8 +449,8 @@ public sealed class DashboardView : UserControl, IThemeableView
             ForeColor = _palette.Ink,
             BackColor = _palette.Background,
             AutoEllipsis = true,
-            Location = new Point(0, 9),
-            Size = new Size(240, 22)
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
         var dateLabel = new Label
@@ -459,25 +459,33 @@ public sealed class DashboardView : UserControl, IThemeableView
             Font = _typography?.InputMono ?? SystemFonts.DefaultFont,
             ForeColor = _palette.TextMuted,
             BackColor = _palette.Background,
-            Location = new Point(250, 10),
-            Size = new Size(110, 20)
+            Dock = DockStyle.Right,
+            Width = 104,
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
+        var badgeHost = new Panel
+        {
+            Dock = DockStyle.Right,
+            Width = isCritical ? 180 : 124,
+            Padding = new Padding(4, 9, 0, 9),
+            BackColor = _palette.Background
+        };
         var badge = new StatusPillLabel
         {
             Text = badgeText,
             Variant = isCritical ? StatusBadgeVariant.CriticalAlert : StatusBadgeVariant.Neutral,
-            Location = new Point(368, 9),
-            Width = isCritical ? 168 : 112
+            Dock = DockStyle.Fill
         };
         if (_typography is not null)
         {
             badge.ApplyTheme(_palette, _typography, _reducedMotion);
         }
+        badgeHost.Controls.Add(badge);
 
         row.Controls.Add(primaryLabel);
         row.Controls.Add(dateLabel);
-        row.Controls.Add(badge);
+        row.Controls.Add(badgeHost);
         return row;
     }
 
@@ -544,6 +552,10 @@ public sealed class DashboardView : UserControl, IThemeableView
             Margin = new Padding(0);
             Padding = new Padding(16, 14, 16, 12);
             Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleName = titleText;
+            AccessibleRole = AccessibleRole.PushButton;
+            SetStyle(ControlStyles.Selectable, true);
 
             _title.Text = titleText;
             _title.Location = new Point(16, 14);
@@ -575,6 +587,8 @@ public sealed class DashboardView : UserControl, IThemeableView
                     Visible = false
                 };
                 _alertPill.Click += (_, _) => _onClick();
+                _alertPill.MouseEnter += (_, _) => UpdateHoverFromPointer();
+                _alertPill.MouseLeave += (_, _) => UpdateHoverFromPointer();
                 Controls.Add(_alertPill);
             }
 
@@ -583,8 +597,46 @@ public sealed class DashboardView : UserControl, IThemeableView
             _hero.Click += (_, _) => _onClick();
             _footer.Click += (_, _) => _onClick();
 
-            MouseEnter += (_, _) => BackColor = _palette.Gray50;
-            MouseLeave += (_, _) => BackColor = _palette.Background;
+            MouseEnter += (_, _) => UpdateHoverFromPointer();
+            MouseLeave += (_, _) => UpdateHoverFromPointer();
+            _title.MouseEnter += (_, _) => UpdateHoverFromPointer();
+            _title.MouseLeave += (_, _) => UpdateHoverFromPointer();
+            _hero.MouseEnter += (_, _) => UpdateHoverFromPointer();
+            _hero.MouseLeave += (_, _) => UpdateHoverFromPointer();
+            _footer.MouseEnter += (_, _) => UpdateHoverFromPointer();
+            _footer.MouseLeave += (_, _) => UpdateHoverFromPointer();
+
+            GotFocus += (_, _) => Invalidate();
+            LostFocus += (_, _) => Invalidate();
+        }
+
+        protected override bool IsInputKey(Keys keyData) =>
+            keyData is Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                _onClick();
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Focused)
+            {
+                using var pen = new Pen(_palette.ControlBorder, 1f);
+                e.Graphics.DrawRectangle(pen, 2, 2, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+            }
+        }
+
+        private void UpdateHoverFromPointer()
+        {
+            var isHovered = ClientRectangle.Contains(PointToClient(Cursor.Position));
+            BackColor = isHovered ? _palette.HoverRowBack : _palette.Background;
         }
 
         public string HeroText => _hero.Text;

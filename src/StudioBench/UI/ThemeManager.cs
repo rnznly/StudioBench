@@ -63,6 +63,16 @@ public sealed class ThemeManager : IDisposable
                 _ => "SYSTEM"
             };
 
+    public string CompactPaletteButtonLabel =>
+        CurrentPalette.IsHighContrast
+            ? "HC"
+            : CurrentMode switch
+            {
+                ThemeMode.Light => "LGT",
+                ThemeMode.Dark => "DRK",
+                _ => "SYS"
+            };
+
     public void SetMode(ThemeMode mode)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

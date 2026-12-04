@@ -326,6 +326,8 @@ public sealed class MonochromeInputField : UserControl
     {
         AutoSize = false;
         Margin = new Padding(0, 0, 0, 12);
+        // Reserve a 22px right gutter so ErrorProvider's 16x16 icon beside _boxHost never clips.
+        Padding = new Padding(0, 0, 22, 0);
 
         _titleLabel.Dock = DockStyle.Top;
         _titleLabel.Height = 16;
@@ -413,6 +415,7 @@ public sealed class MonochromeInputField : UserControl
     public void AttachErrorProvider(MonochromeErrorProvider errorProvider)
     {
         _errorProvider = errorProvider;
+        _errorProvider.Inner.SetIconPadding(_boxHost, 4);
     }
 
     public void SetError(string? message)
@@ -442,9 +445,16 @@ public sealed class MonochromeInputField : UserControl
         _textBox.BackColor = _textBox.ReadOnly ? palette.Gray100 : palette.Gray50;
         _textBox.ForeColor = palette.Ink;
 
+        _titleLabel.Height = Math.Max(16, typography.MicroLabel.Height + 4);
         _errorLabel.Font = typography.MicroLabel;
         _errorLabel.ForeColor = palette.Ink;
         _errorLabel.BackColor = palette.Background;
+        _errorLabel.Height = Math.Max(16, typography.MicroLabel.Height + 4);
+
+        _boxHost.Height = IsMultiline
+            ? Math.Max(76, (_textBox.PreferredHeight * 3) + 18)
+            : Math.Max(34, _textBox.PreferredHeight + 16);
+        UpdateTotalHeight();
 
         _boxHost.Invalidate();
     }

@@ -35,6 +35,7 @@ public sealed class MainShellForm : Form
     private readonly Label _studioNameLabel = new();
     private readonly Label _workspaceTagLabel = new();
     private readonly MonochromeButton _sidebarToggleBtn = new() { Kind = MonochromeButtonKind.InlineLink, Text = "⇆" };
+    private readonly Panel _navScrollPanel = new();
 
     private readonly Label _groupWorkspaceLabel = new();
     private readonly Panel _navDividerRule = new();
@@ -192,16 +193,22 @@ public sealed class MainShellForm : Form
         _sidebarFooter.Controls.Add(_themeCycleBtn);
         _sidebarFooter.Controls.Add(_offlineStatusLabel);
 
-        // Add Dock = Top items in reverse visual order.
+        _navScrollPanel.Dock = DockStyle.Fill;
+        _navScrollPanel.AutoScroll = true;
+
+        // Add Dock = Top items inside _navScrollPanel in reverse visual order.
+        _navScrollPanel.Controls.Add(_navSettings);
+        _navScrollPanel.Controls.Add(_groupStudioLabel);
+        _navScrollPanel.Controls.Add(_navDividerRule);
+        _navScrollPanel.Controls.Add(_navInvoices);
+        _navScrollPanel.Controls.Add(_navProjects);
+        _navScrollPanel.Controls.Add(_navClients);
+        _navScrollPanel.Controls.Add(_navDashboard);
+        _navScrollPanel.Controls.Add(_groupWorkspaceLabel);
+
+        // Add Dock = Fill first (index 0) so Top/Bottom dock cleanly without overlapping at 440px height.
+        _sidebarPanel.Controls.Add(_navScrollPanel);
         _sidebarPanel.Controls.Add(_sidebarFooter);
-        _sidebarPanel.Controls.Add(_navSettings);
-        _sidebarPanel.Controls.Add(_groupStudioLabel);
-        _sidebarPanel.Controls.Add(_navDividerRule);
-        _sidebarPanel.Controls.Add(_navInvoices);
-        _sidebarPanel.Controls.Add(_navProjects);
-        _sidebarPanel.Controls.Add(_navClients);
-        _sidebarPanel.Controls.Add(_navDashboard);
-        _sidebarPanel.Controls.Add(_groupWorkspaceLabel);
         _sidebarPanel.Controls.Add(_identityHeader);
 
         _contentHost.Dock = DockStyle.Fill;
@@ -275,6 +282,25 @@ public sealed class MainShellForm : Form
     internal Phase3PlaceholderView InvoicesPlaceholderInstance => _invoicesView;
 
     internal string StudioHeaderTitle => _studioDisplayName;
+
+    internal string ThemeCycleButtonTextForTest => _themeCycleBtn.Text;
+
+    internal IReadOnlyList<Control> NavControlsForTest =>
+        [_navDashboard, _navClients, _navProjects, _navInvoices, _navSettings];
+
+    internal bool DoesFooterOverlapLastNavForTest()
+    {
+        if (!_navSettings.IsHandleCreated || !_sidebarFooter.IsHandleCreated)
+        {
+            CreateControl();
+        }
+        var navBottom = _navSettings.RectangleToScreen(_navSettings.ClientRectangle).Bottom;
+        var footerTop = _sidebarFooter.RectangleToScreen(_sidebarFooter.ClientRectangle).Top;
+        return navBottom > footerTop && !_navScrollPanel.AutoScroll;
+    }
+
+    internal bool IsNavInsideScrollableHostForTest() =>
+        ReferenceEquals(_navSettings.Parent, _navScrollPanel) && _navScrollPanel.AutoScroll;
 
     public bool TryNavigateTo(string viewKey, string? preset = null)
     {
@@ -481,7 +507,7 @@ public sealed class MainShellForm : Form
         _sidebarToggleBtn.Location = _isCompact ? new Point(17, 56) : new Point(190, 22);
         _themeCycleBtn.Location = _isCompact ? new Point(8, 12) : new Point(16, 8);
         _themeCycleBtn.Size = _isCompact ? new Size(44, 30) : new Size(192, 32);
-        _themeCycleBtn.Text = _isCompact ? (_themeManager.CurrentPalette.IsDark ? "DRK" : "LGT") : _themeManager.PaletteButtonLabel;
+        _themeCycleBtn.Text = _isCompact ? _themeManager.CompactPaletteButtonLabel : _themeManager.PaletteButtonLabel;
 
         foreach (var entry in _routes.Values)
         {
@@ -504,6 +530,7 @@ public sealed class MainShellForm : Form
         ForeColor = palette.Ink;
         _sidebarPanel.BackColor = palette.Background;
         _identityHeader.BackColor = palette.Background;
+        _navScrollPanel.BackColor = palette.Background;
         _contentHost.BackColor = palette.Background;
         _sidebarFooter.BackColor = palette.Background;
 
@@ -519,7 +546,7 @@ public sealed class MainShellForm : Form
         _groupStudioLabel.ForeColor = palette.TextMuted;
 
         _themeCycleBtn.ApplyTheme(palette, typography);
-        _themeCycleBtn.Text = _isCompact ? (palette.IsDark ? "DRK" : "LGT") : _themeManager.PaletteButtonLabel;
+        _themeCycleBtn.Text = _isCompact ? _themeManager.CompactPaletteButtonLabel : _themeManager.PaletteButtonLabel;
         _offlineStatusLabel.Font = typography.MicroLabel;
         _offlineStatusLabel.ForeColor = palette.TextMuted;
 
@@ -670,9 +697,12 @@ public sealed class MainShellForm : Form
             _compactCode = compactCode;
             _onClick = onClick;
             Dock = DockStyle.Top;
-            Height = 36;
+            Height = 32;
+            TabStop = true;
+            AccessibleName = expandedLabel;
+            AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
         }
 
         public void SetActive(bool active)
@@ -694,6 +724,31 @@ public sealed class MainShellForm : Form
             Invalidate();
         }
 
+        protected override bool IsInputKey(Keys keyData) =>
+            keyData is Keys.Enter or Keys.Space || base.IsInputKey(keyData);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                _ = _onClick();
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
         protected override void OnMouseEnter(EventArgs e)
         {
             _hovered = true;
@@ -710,6 +765,7 @@ public sealed class MainShellForm : Form
 
         protected override void OnClick(EventArgs e)
         {
+            Focus();
             _ = _onClick();
             base.OnClick(e);
         }
@@ -719,7 +775,7 @@ public sealed class MainShellForm : Form
             var g = e.Graphics;
             g.Clear(_palette.Background);
 
-            var color = _active || _hovered ? _palette.Ink : _palette.Gray500;
+            var color = _active || _hovered || Focused ? _palette.Ink : _palette.Gray500;
             var text = _compact
                 ? (_active ? $"→{_compactCode}" : _compactCode)
                 : (_active ? $"→ {_expandedLabel}" : $"  {_expandedLabel}");
@@ -730,6 +786,12 @@ public sealed class MainShellForm : Form
 
             var bounds = _compact ? ClientRectangle : new Rectangle(16, 0, Math.Max(1, Width - 20), Height);
             TextRenderer.DrawText(g, text, Font, bounds, color, flags);
+
+            if (Focused)
+            {
+                using var focusPen = new Pen(_palette.ControlBorder, 1f);
+                g.DrawRectangle(focusPen, 4, 2, Math.Max(1, Width - 9), Math.Max(1, Height - 5));
+            }
         }
     }
 
