@@ -14,13 +14,10 @@ public sealed class AppBootstrapService : IAppBootstrapService
     private readonly string _localDataDirectory;
     private readonly string _baseDirectory;
     private readonly bool _isEventBusRegistered;
-    private readonly bool _isP2BBackendWired;
 
     public AppBootstrapService(
         string? localDataDirectory = null,
         string? baseDirectory = null,
-        bool isEventBusRegistered = false,
-        bool isP2BBackendWired = false,
         IEventBus? eventBus = null)
     {
         _localDataDirectory = string.IsNullOrWhiteSpace(localDataDirectory)
@@ -33,8 +30,7 @@ public sealed class AppBootstrapService : IAppBootstrapService
             ? AppContext.BaseDirectory
             : baseDirectory;
 
-        _isEventBusRegistered = isEventBusRegistered || eventBus is not null;
-        _isP2BBackendWired = isP2BBackendWired;
+        _isEventBusRegistered = eventBus is not null;
     }
 
     public ServiceResult<BootstrapRuntimeInfo> GetRuntimeInfo()
@@ -52,7 +48,7 @@ public sealed class AppBootstrapService : IAppBootstrapService
             UiPrefsPath = Path.Combine(_localDataDirectory, "ui-prefs.json"),
             SchemaSqlPresent = File.Exists(schemaSqlPath),
             FontsDirectoryReady = Directory.Exists(fontsDirectory),
-            IsP2BBackendWired = _isP2BBackendWired
+            IsP2BBackendWired = false
         };
 
         return ServiceResult<BootstrapRuntimeInfo>.Ok(info);
@@ -91,9 +87,7 @@ public sealed class AppBootstrapService : IAppBootstrapService
             _isEventBusRegistered
                 ? "IEventBus implementation registered."
                 : "IEventBus registration deferred to P2B (InMemoryEventBus).",
-            _isP2BBackendWired
-                ? "P2B embedded SQLite backend wired."
-                : "P2B embedded SQLite backend not yet wired (P2A scaffold mode)."
+            "P2B embedded SQLite backend not yet wired (P2A scaffold mode)."
         };
 
         var result = new ScaffoldCheckResult

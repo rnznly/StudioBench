@@ -146,6 +146,7 @@ tests/
    - `<ProjectReference Include="..\..\src\StudioBench\StudioBench.csproj" />`
 3. **`.github/workflows/ci.yml`**
    - Runs on `windows-latest` for `push` and `pull_request` targeting `main`
+   - Parses the six published OpenAPI packs, compares their YAML mirrors, verifies the event schemas and executes the reference DDL checks.
    - Installs `.NET 8.0.x` via `actions/setup-dotnet@v4` and runs `dotnet restore`, `dotnet build -c Release --no-restore`, and `dotnet test -c Release --no-build --verbosity normal` against `StudioBench.sln`
 
 ---

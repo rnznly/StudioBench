@@ -52,8 +52,8 @@
 
 | Test ID | Target Operation | Boundary Scenario | Expected Outcome |
 | :--- | :--- | :--- | :--- |
-| `BT-ST4-01` | `POST /system/demo-data/seed` | DB has 1 existing client (or invoice) and `forceReset = false` | Reject `409` (`ERR_WORKSPACE_NOT_EMPTY`); existing records untouched |
-| `BT-ST4-02` | `POST /system/demo-data/seed` | Empty `Clients`/`Invoices` with `forceReset = false` | Accept `200`; emits `system.demo_data.seeded` (`schemaVersion: "4.0"`) |
+| `BT-ST4-01` | `POST /system/demo-data/seed` | Demo DB has 1 existing client (or invoice) and `forceReset = false` | Reject `409` (`ERR_WORKSPACE_NOT_EMPTY`); existing records untouched |
+| `BT-ST4-02` | `POST /system/demo-data/seed` | Empty `demo.db` with `forceReset = false` | Accept `200`; emits `system.demo_data.seeded` (`schemaVersion: "4.0"`) |
 | `BT-ST4-03` | `POST /system/migrations/apply` | `pendingCount == 0` (already at latest `PRAGMA user_version`) | Idempotent `200`; skips duplicate pre-migration backup and suppresses `system.migration.applied` |
 | `BT-ST4-04` | `POST /system/migrations/apply` | Simulated SQL error mid-migration | Transaction rolls back, `%LocalAppData%\StudioBench\backups\pre-v{target}.db` intact, emits `system.migration.failed` (`schemaVersion: "4.0"`), returns `500` (`ERR_MIGRATION_FAILED`) |
 | `BT-ST4-05` | `POST /reports/revenue/export-csv` | Client/project/notes cell starting with `=`, `+`, `-`, `@`, `\t`, or `\r` (e.g., `"=HYPERLINK(\"http://bad\")"`, `"+CMD"`) | OWASP CSV formula neutralization prefixes cell with `'` and applies RFC 4180 quoting |
@@ -61,7 +61,14 @@
 | `BT-ST4-07` | `POST /studio/restore` | Selected backup fails `PRAGMA foreign_key_check;` or cross-table `Invoices.ClientId != Projects.ClientId`, or fails post-swap `DatabaseInitializer.Initialize()` | Pre-swap failure rejects with `422` (`ERR_INVALID_BACKUP_FILE`); post-swap `Initialize()` failure automatically rolls back from `.bak` and preserves prior `studio.db` (`8` tables) |
 | `BT-ST4-08` | `IInvoiceService.RefreshOverdueStatuses()` | Startup, cross-midnight, and repeated manual scans on same local calendar day (`today > dueDate` on `Unpaid` & `Partial`) | Persists `Invoices.LastOverdueAlertDate` and emits `invoice.status.overdue_detected` at most once per `(invoiceId, localDate)` (re-eligible next local day) |
 | `BT-ST4-09` | `GET /studio/profile` vs `PUT /studio/profile` | Fresh DB returns `ownerName: ""` (`isConfigured: false`) vs submitting `""` or `"A"` via `PUT` (`UpdateStudioProfileRequest`) | `GET` returns `200` (`isConfigured: false`); `PUT` rejects `< 2` chars with `422` (`ERR_VALIDATION_FAILED`, `MIN_LENGTH`/`REQUIRED`); valid `2..100` `PUT` sets `isConfigured: true` |
-| `BT-ST4-10` | `POST /system/demo-data/clear` & `seed` (`forceReset: true`) | Populated DB with custom `StudioProfile (Id = 1)` branding, `SchemaMigrations` (`'001_InitialSchema'`), and demo/operational rows | Deletes operational tables (`Payments`, `InvoiceItems`, `Invoices`, `Deliverables`, `Projects`, `Clients`), returns `200 ClearDemoResult`, emits `system.demo_data.cleared`, and preserves `SchemaMigrations` & singleton `StudioProfile (Id = 1)` |
+| `BT-ST4-10` | Demo clear and confirmed force-reset | Populate both live and demo workspaces, with overlapping IDs. Capture live invoice numbers, rows, branding and next number. Also try an absent demo and a demo path aliasing live. | Clear only demo rows and retain its profile/history. Live data and the next live invoice number are unchanged after both operations. Absent demo clears with zero counts. Alias fails closed before any write. |
+
+### Required variants of the boundary cases
+
+- **BT-NUM-04.** Accept an invoice totaling 99,999,999,999.99 and settle the whole amount. Reject create and draft edit at one cent above that limit. Two lines of 9,999 × 9,999,999.99 exceed it. A rejected operation preserves the draft, number sequence and event count. Round-trip 0.01 and the maximum through integer-cent storage.
+- **BT-ST4-06.** Start two independent writer connections at a barrier. Race two valid invoice creations for the same year. Both commit once with consecutive unique numbers. Race two full-balance payments against the same invoice. One commits, the other rejects the second payment under the payment rules after rereading the balance. Check the stored sum, status, sequence and post-commit events. Retain the separate timeout scenario.
+- **BT-ST4-07.** Remove the invoice-number unique index from an otherwise healthy staged copy, then substitute an index with the same name and wrong columns. Both restores fail before replacement. Interrupt the process before and after atomic replacement and verify startup recovers the original data. Opening a newer-version file must leave its bytes and migration history unchanged.
+- **BT-ST4-09.** Change currency before creating any financial records, then after the first project or invoice. The latter change returns 409. Issue an invoice, change branding, contact details, the logo and payment instructions, then re-export. The issued presentation remains identical. For PDF and CSV, inject a write failure before placement and verify the previous destination is byte-for-byte intact with no success event.
 
 ## Related Documents
 - **Index:** [[StudioBench Index|StudioBench Index]]

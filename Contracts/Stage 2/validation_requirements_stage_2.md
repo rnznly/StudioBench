@@ -15,7 +15,7 @@ All Stage 1 field rules and invariants remain enforced in Stage 2 (summarized be
 - **Database Engine:** Raw `Microsoft.Data.Sqlite` executing `Data/schema.sql` with `PRAGMA foreign_keys = ON;` and `PRAGMA user_version;` (keeping `PRAGMA user_version` out of `Data/schema.sql`; `DatabaseInitializer.Initialize()` inspects and initializes `user_version` + `'001_InitialSchema'` in `SchemaMigrations` inside a transaction) on every connection (zero EF Core).
 - **String Trimming:** Trim leading/trailing whitespace on all incoming string fields before validation and persistence. Required text fields that are empty/whitespace-only fail `REQUIRED` or `MIN_LENGTH`; optional nullable strings that are empty/whitespace-only normalize to `null`.
 - **Dates & Timestamps:** Persist UTC ISO-8601 timestamps (`YYYY-MM-DDTHH:MM:SSZ`) for audit/event timestamps and `YYYY-MM-DD` (`date`) for `issueDate`, `dueDate`, and `paymentDate`.
-- **Monetary Math & Currency:** Compute, multiply, sum, and compare all monetary values strictly in C# `decimal` rounded per line (`Round(quantity * unitPrice, 2, AwayFromZero)`) and total (`SUM(lineTotal)`) with `MidpointRounding.AwayFromZero` (`>= 0.00`, `multipleOf: 0.01`); **forbid** SQLite-side `SUM`, `*`, `-`, or `=` arithmetic on `NUMERIC` money columns. Default `StudioProfile.currencySymbol` is `"₱"`, snapshotted onto `Invoice.currencySymbol` (`Invoices.CurrencySymbol`).
+- **Monetary Math & Currency:** Compute, multiply, sum, and compare all monetary values strictly in C# `decimal` rounded per line (`Round(quantity * unitPrice, 2, AwayFromZero)`) and total (`SUM(lineTotal)`) with `MidpointRounding.AwayFromZero` (`>= 0.00`, `multipleOf: 0.01`); **forbid** SQLite-side `SUM`, `*`, `-`, or `=` arithmetic on `INTEGER` minor-unit money columns. Default `StudioProfile.currencySymbol` is `"₱"`, snapshotted onto `Invoice.currencySymbol` (`Invoices.CurrencySymbol`).
 
 ## Stage 1 Rules & Invariants (1–5, Reconciled for Stage 2)
 - **Entity Constraints (aligned with [[Contracts/Stage 2/openapi_stage_2|openapi_stage_2.md]]):**
@@ -64,11 +64,7 @@ All Stage 1 field rules and invariants remain enforced in Stage 2 (summarized be
 
 6. **Safe Invoice Voiding:** An invoice may transition to `Void` only when `Status` is `Draft`, `Unpaid`, or `Overdue` AND `AmountPaid == 0.00`. Voiding persists optional trimmed `voidReason` (max 200 chars), sets `isOverdue = false`, and excludes the invoice from all Dashboard and Client Financial Summary metrics. Voiding a `Partial`, `Paid`, or already `Void` invoice is rejected with `409 ERR_INVALID_STATE_TRANSITION`.
 
-7. **Backup Integrity, Staging & `schemaVersion` Gate:** Backup (`POST /studio/backup`) forbids overwriting active `studio.db` in-place and uses `SqliteConnection.BackupDatabase` via a temporary path before atomic file placement. Restore (`POST /studio/restore`) copies the candidate file to a temporary staging file, opens it read-only via `Microsoft.Data.Sqlite`, verifies `PRAGMA integrity_check == ok`, `PRAGMA foreign_key_check;` returns `0` rows, confirms expected `PRAGMA table_info` columns across all `8` tables (`StudioProfile`, `Clients`, `Projects`, `Deliverables`, `Invoices`, `InvoiceItems`, `Payments`, `SchemaMigrations`), validates `SchemaMigrations` integrity (`'001_InitialSchema'`), verifies cross-table `Invoices.ClientId == Projects.ClientId` consistency, and inspects SQLite `PRAGMA user_version` (`schemaVersion`):
-   - Reject missing/corrupt files, foreign-key/cross-table/schema violations, `user_version < 1`, or unsupported future versions (`user_version > currentAppSchemaVersion`) with `422 ERR_INVALID_BACKUP_FILE` without touching the active database.
-   - Older compatible versions (`1 <= user_version < currentAppSchemaVersion`) run deterministic idempotent upgrades on the staging copy first.
-   - After staging passes, acquire the single-writer mutex, call `SqliteConnection.ClearAllPools()`, atomically swap the staged DB into active `studio.db` preserving a `.bak` rollback copy, run `DatabaseInitializer.Initialize()`, and automatically restore `.bak` if post-swap initialization fails (`500 ERR_STORAGE_IO`).
-   - **Version Field Disambiguation:** `SystemHealth.schemaVersion` (backed by SQLite `PRAGMA user_version`) is an **integer** (`>= 1`, e.g., `2`), distinct from `DomainEventEnvelope.schemaVersion` (which is the **string** `"2.0"`).
+7. **Backup integrity and restore recovery.** Apply the version-specific schema, index and migration checks, same-volume atomic replacement, and startup recovery procedure in [[Docs/database_schema#6. Backup, Restore & Schema Evolution]]. Reject invalid candidates with `422 ERR_INVALID_BACKUP_FILE` before the swap. A failed post-replacement verification restores the previous database and returns `500 ERR_STORAGE_IO`.
 
 8. **SQLite Busy / Lock Protection:** Set `CommandTimeout = 5` and `PRAGMA busy_timeout = 5000;` on every connection; if a write still hits `SQLITE_BUSY` / `SQLITE_LOCKED`, roll back cleanly and return `503 ERR_DATABASE_LOCKED`.
 
@@ -79,7 +75,7 @@ Validation errors (`422`) populate `fieldErrors[]` using canonical rule codes: `
 
 | Error Code | Stage | Service Status | Meaning |
 | :--- | :--- | :--- | :--- |
-| `ERR_VALIDATION_FAILED` | Stage 1 | `422` | One or more field constraints failed (including backup self-overwrite or archived client on invoice create/edit) |
+| `ERR_VALIDATION_FAILED` | Stage 1 | `422` | One or more field constraints failed (including backup self-overwrite or an invoice total outside the permitted range) |
 | `ERR_NOT_FOUND` | Stage 1 | `404` | Target entity ID does not exist |
 | `ERR_DUPLICATE_INVOICE_NO` | Stage 1 | `409` | Generated invoice number already exists (uniqueness conflict) |
 | `ERR_ENTITY_INUSE` | Stage 1 | `409` | `[Reserved — SQLite ON DELETE RESTRICT safety guard; entity lifecycle uses ArchiveClient/VoidInvoice]` |

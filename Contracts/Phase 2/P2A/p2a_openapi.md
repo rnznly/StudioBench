@@ -198,7 +198,7 @@ components:
         schemaSqlCopied: { type: boolean }
         eventBusRegistered:
           type: boolean
-          description: Optional in P2A (true when AppBootstrapService receives a non-null IEventBus or isEventBusRegistered is true); required true in P2B once InMemoryEventBus is wired.
+          description: Optional in P2A (true when AppBootstrapService receives a non-null IEventBus); required true in P2B once InMemoryEventBus is wired.
         loggerWritable:
           type: boolean
           description: Verified by opening app.log in append mode without creating temporary probe files.
@@ -590,6 +590,7 @@ components:
         totalAmount:
           type: number
           minimum: 0
+          maximum: 99999999999.99
           multipleOf: 0.01
           description: Sum of lineTotal rounded to 2 decimal places via MidpointRounding.AwayFromZero.
         amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }

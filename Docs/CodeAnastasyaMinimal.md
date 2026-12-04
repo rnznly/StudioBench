@@ -230,7 +230,7 @@ Motion is brief, eased, and one-directional (settling upward into place; **never
   3. Bottom meta caption: `11px` `Geist Mono`, `Gray 500` with hover arrow (`view all →`), or a `2px` solid `Ink` bordered micro-badge + pulsing `Ink` dot on `OVERDUE INVOICES` when count `> 0`.
 - **Multi-Status KPI Drill-Down Presets (UI Filter Binding):** Because Stage 1 `listProjects(status)` and `listInvoices(status)` accept a single optional status enum, `DashboardView` KPI clicks navigate to the target view with an explicit client-side preset applied over the fetched/cached `ListProjects(null, null)` or `ListInvoices(null, null)` list:
   - **`ActiveOnly` (`Active Projects` KPI → `ProjectsView`):** filters `Status IN (InProgress, ForReview)`.
-  - **`HasPendingDeliverables` (`Pending Deliverables` KPI → `ProjectsView`):** filters active/open projects with `>= 1` incomplete deliverable (hydrated via `ListDeliverables` cache or `UpcomingDeadlines` drill-down).
+  - **`HasPendingDeliverables` (`Pending Deliverables` KPI → `ProjectsView`):** filters active/open projects with `>= 1` incomplete deliverable (load the complete `ListDeliverables(projectId)` result for every active project, including undated items and dates outside the upcoming week; invalidate the cache after deliverable mutations).
   - **`UnpaidOnly` (`Total Unpaid Balance` KPI → `InvoicesView`):** filters `Status IN (Unpaid, Partial, Overdue)` (excluding `Draft`, `Paid`, `Void`).
   - **`OverdueOnly` (`Overdue Invoices` KPI → `InvoicesView`):** filters `Status == Overdue || isOverdue == true` (capturing both `Overdue` and past-due `Partial` invoices).
 - **Standalone Cards:** `12px` or `16px` rounded border (`1px` `Gray 200` decorative / `ControlBorder` if interactive), `Background` or `Gray 50` fill, `20px` padding, optional `5px` inset hairline border, soft ground-contact shadow in light mode.
@@ -292,6 +292,8 @@ All pills share the upstream geometry: **fully rounded capsule (`Height / 2`), `
 
 StudioBench exports invoices as **A4 (`210 × 297 mm`)** documents via `QuestPDF` (`StudioBench.Services.Pdf`), returning `ExportResult` (`outputPath`, `bytesWritten`, `rowCount`). Exported PDFs always render in the **Light Theme** palette for crisp screen reading and economical, high-contrast black-and-white printing.
 
+Issued PDF headers, bill-to details, logo and payment footer come from `Invoices.IssuedPresentationJson` captured at issuance. Render current invoice payment status and balance alongside that historical presentation. Missing logos use the stored text fallback.
+
 ### 7.1 Print Color Tokens (WCAG 2.1 AA Compliant)
 - **Paper Background:** `#ffffff`
 - **Primary Ink:** `#0a0a0a` (`19.80:1` — totals, invoice title, line item descriptions, `2px` framed status badge)
@@ -339,7 +341,7 @@ StudioBench exports invoices as **A4 (`210 × 297 mm`)** documents via `QuestPDF
 ### 7.4 QuestPDF Implementation Guardrails
 - **Exception-Safe Logo Resilience:** Wrap logo loading/decoding in a `try/catch` guard: if `StudioProfile.LogoPath` is null/empty, missing on disk, or corrupt/unreadable, log a warning via `IAppLogger`, omit the image container cleanly, and align the studio wordmark flush-left (zero exceptions, per [[Docs/trd|trd.md]]).
 - **Halftone Header Accent:** Optional subtle SVG/Canvas `9px`-cell dot matrix in the top-right corner faded linearly to `#ffffff` — strictly monochrome and restrained.
-- **Exact Financial Precision & Currency Snapshot:** Format every monetary value from C# `decimal` (`MidpointRounding.AwayFromZero`, 2 decimal places) using the invoice's snapshotted `Invoice.CurrencySymbol` (falling back to `StudioProfile.CurrencySymbol`, default `"₱"`) and right-aligned `Geist Mono` digits so decimal points stack vertically.
+- **Exact Financial Precision & Currency Snapshot:** Format every monetary value from C# `decimal` (`MidpointRounding.AwayFromZero`, 2 decimal places) using the invoice's snapshotted `Invoice.CurrencySymbol`; use the locked workspace currency for aggregate KPIs and right-aligned `Geist Mono` digits so decimal points stack vertically.
 - **Mandatory Multi-Page Pagination (`ShowEntire()`):** Repeat the `03 — line items` table header automatically across pages and keep the `04 — payment instructions` + totals summary block together via `ShowEntire()`.
 
 ---
