@@ -86,7 +86,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         _quickAddProjectBtn.Size = new Size(108, 26);
         _quickAddInvoiceBtn.Size = new Size(108, 26);
         _quickAddClientBtn.Click += (_, _) => QuickAddClientRequested?.Invoke(this, EventArgs.Empty);
-        _quickAddProjectBtn.Click += (_, _) => DrillDownRequested?.Invoke(this, ("projects", null));
+        _quickAddProjectBtn.Click += (_, _) => QuickAddProjectRequested?.Invoke(this, EventArgs.Empty);
         _quickAddInvoiceBtn.Click += (_, _) => DrillDownRequested?.Invoke(this, ("invoices", null));
         quickBar.Controls.Add(_quickAddClientBtn);
         quickBar.Controls.Add(_quickAddProjectBtn);
@@ -169,6 +169,8 @@ public sealed class DashboardView : UserControl, IThemeableView
     public event EventHandler<(string ViewKey, string? Preset)>? DrillDownRequested;
 
     public event EventHandler? QuickAddClientRequested;
+
+    public event EventHandler? QuickAddProjectRequested;
 
     public bool HasUnsavedChanges => false;
 
@@ -516,6 +518,7 @@ public sealed class DashboardView : UserControl, IThemeableView
             DomainEventTypes.ProjectStatusChanged or
             DomainEventTypes.ProjectDeliverableCreated or
             DomainEventTypes.ProjectDeliverableToggled or
+            DomainEventTypes.ProjectDeliverableDeleted or
             DomainEventTypes.InvoiceRecordCreated or
             DomainEventTypes.InvoiceRecordUpdated or
             DomainEventTypes.InvoiceStatusIssued or

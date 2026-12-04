@@ -59,6 +59,14 @@ internal sealed class TestWorkspace : IDisposable
     public DashboardService CreateDashboardService() =>
         new(new DashboardRepository(ConnectionFactory, DateProvider), Logger);
 
+    public ProjectService CreateProjectService() =>
+        new(
+            new ProjectRepository(ConnectionFactory, DateProvider),
+            new DeliverableRepository(ConnectionFactory),
+            EventBus,
+            DateProvider,
+            Logger);
+
     public void Dispose()
     {
         _subscription.Dispose();

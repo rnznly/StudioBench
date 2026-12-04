@@ -437,7 +437,10 @@ public sealed class ClientsView : UserControl, IThemeableView
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
             DomainEventTypes.ClientRecordArchived or
-            DomainEventTypes.ClientRecordUnarchived))
+            DomainEventTypes.ClientRecordUnarchived or
+            DomainEventTypes.ProjectRecordCreated or
+            DomainEventTypes.ProjectRecordUpdated or
+            DomainEventTypes.ProjectStatusChanged))
         {
             return;
         }

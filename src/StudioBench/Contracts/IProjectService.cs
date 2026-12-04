@@ -11,6 +11,8 @@ public interface IProjectService
 
     ServiceResult<Project> CreateProject(CreateProjectRequest request);
 
+    ServiceResult<Project> GetProjectById(int projectId);
+
     ServiceResult<Project> UpdateProject(int projectId, CreateProjectRequest request);
 
     ServiceResult<Project> UpdateProjectStatus(int projectId, ProjectStatus status);
@@ -22,4 +24,6 @@ public interface IProjectService
     ServiceResult<Deliverable> AddDeliverable(int projectId, string title);
 
     ServiceResult<Deliverable> ToggleDeliverable(int deliverableId, bool isCompleted);
+
+    ServiceResult DeleteDeliverable(int deliverableId);
 }
