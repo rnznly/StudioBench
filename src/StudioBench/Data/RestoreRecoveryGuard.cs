@@ -56,22 +56,47 @@ internal static class RestoreRecoveryGuard
         try
         {
             // When rollback backup exists and completion was never confirmed, always recover original DB.
+            // Copy to a unique same-volume temp file and keep RollbackBackupPath until the marker is deleted
+            // so recovery can be repeated safely if interrupted a second time.
             if (!string.IsNullOrWhiteSpace(marker.RollbackBackupPath) &&
                 File.Exists(marker.RollbackBackupPath))
             {
-                if (File.Exists(databasePath))
+                var fullDatabasePath = Path.GetFullPath(databasePath);
+                var liveDirectory = Path.GetDirectoryName(fullDatabasePath) ?? Directory.GetCurrentDirectory();
+                Directory.CreateDirectory(liveDirectory);
+                var tempRecovery = Path.Combine(
+                    liveDirectory,
+                    $".studiobench-recover-{Guid.NewGuid():N}.tmp");
+
+                try
                 {
-                    File.Move(marker.RollbackBackupPath, databasePath, overwrite: true);
+                    using (var src = new FileStream(
+                        marker.RollbackBackupPath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read))
+                    using (var dst = new FileStream(
+                        tempRecovery,
+                        FileMode.CreateNew,
+                        FileAccess.Write,
+                        FileShare.None))
+                    {
+                        src.CopyTo(dst);
+                        dst.Flush(flushToDisk: true);
+                    }
+
+                    File.Move(tempRecovery, fullDatabasePath, overwrite: true);
                 }
-                else
+                finally
                 {
-                    File.Move(marker.RollbackBackupPath, databasePath);
+                    TryDeleteFile(tempRecovery);
                 }
 
-                TryDeleteFile($"{databasePath}-wal");
-                TryDeleteFile($"{databasePath}-shm");
-                TryDeleteFile(marker.StagedPath);
+                TryDeleteFile($"{fullDatabasePath}-wal");
+                TryDeleteFile($"{fullDatabasePath}-shm");
                 File.Delete(markerPath);
+                TryDeleteFile(marker.RollbackBackupPath);
+                TryDeleteFile(marker.StagedPath);
                 return (true, null);
             }
 

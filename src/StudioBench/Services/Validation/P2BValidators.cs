@@ -188,7 +188,11 @@ public static partial class P2BValidators
         if (value.Any(char.IsWhiteSpace) ||
             !MailAddress.TryCreate(value, out var parsed) ||
             !string.Equals(parsed.Address, value, StringComparison.Ordinal) ||
-            !parsed.Host.Contains('.', StringComparison.Ordinal))
+            parsed.User.StartsWith('.') ||
+            parsed.User.EndsWith('.') ||
+            parsed.User.Contains("..", StringComparison.Ordinal) ||
+            !parsed.Host.Contains('.', StringComparison.Ordinal) ||
+            parsed.Host.Split('.').Any(static label => label.Length == 0))
         {
             errors.Add(new FieldError
             {

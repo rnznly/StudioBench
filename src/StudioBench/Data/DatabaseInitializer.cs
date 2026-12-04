@@ -39,6 +39,7 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
 
     public ServiceResult<DatabaseInitResult> Initialize()
     {
+        ServiceResult<DatabaseInitResult> outcome;
         IDisposable? workspaceLock = null;
         try
         {
@@ -66,12 +67,9 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             var schemaChecksum = ComputeSchemaChecksum(schemaSql);
 
             var existingFile = new FileInfo(_connectionFactory.DatabasePath);
-            if (existingFile.Exists && existingFile.Length > 0)
-            {
-                return InspectExistingDatabase(schemaSql);
-            }
-
-            return InitializeFreshDatabase(schemaSql, schemaChecksum);
+            outcome = existingFile.Exists && existingFile.Length > 0
+                ? InspectExistingDatabase(schemaSql, schemaChecksum)
+                : InitializeFreshDatabase(schemaSql, schemaChecksum);
         }
         catch (TimeoutException ex)
         {
@@ -98,9 +96,18 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
         {
             workspaceLock?.Dispose();
         }
+
+        if (outcome.IsSuccess && outcome.Data is not null)
+        {
+            PublishInitializedEvent(outcome.Data);
+        }
+
+        return outcome;
     }
 
-    private ServiceResult<DatabaseInitResult> InspectExistingDatabase(string referenceSchemaSql)
+    private ServiceResult<DatabaseInitResult> InspectExistingDatabase(
+        string referenceSchemaSql,
+        string expectedSchemaChecksum)
     {
         using var conn = _connectionFactory.OpenReadOnlyConnection();
 
@@ -136,9 +143,17 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
                     "Existing unversioned database has an unrecognized layout and cannot be initialized safely.");
             }
 
-            // Truly empty SQLite container file with user_version == 0 and zero schema objects.
+            if (!ReferenceSchemaValidator.CheckIntegrity(conn))
+            {
+                _logger?.LogError("Rejected corrupt 0-object SQLite file during pre-initialization check.");
+                return ServiceResult<DatabaseInitResult>.Fail(
+                    ErrorCodes.StorageIo,
+                    "Existing SQLite database failed integrity verification.");
+            }
+
+            // Truly empty valid SQLite container file with user_version == 0 and zero schema objects.
             conn.Dispose();
-            return InitializeFreshDatabase(referenceSchemaSql, ComputeSchemaChecksum(referenceSchemaSql));
+            return InitializeFreshDatabase(referenceSchemaSql, expectedSchemaChecksum);
         }
 
         if (userVersion != CurrentSchemaVersion)
@@ -149,7 +164,10 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
                 "The workspace database schema version is unrecognized.");
         }
 
-        var (isValid, failureReason) = ReferenceSchemaValidator.ValidateExistingVersion1(conn, referenceSchemaSql);
+        var (isValid, failureReason) = ReferenceSchemaValidator.ValidateExistingVersion1(
+            conn,
+            referenceSchemaSql,
+            expectedSchemaChecksum);
         if (!isValid)
         {
             _logger?.LogError($"Rejected incompatible v1 database layout: {failureReason}");
@@ -168,7 +186,6 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             ForeignKeysEnabled = foreignKeysEnabled
         };
 
-        PublishInitializedEvent(result);
         return ServiceResult<DatabaseInitResult>.Ok(result);
     }
 
@@ -230,7 +247,6 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
             };
         }
 
-        PublishInitializedEvent(result);
         return ServiceResult<DatabaseInitResult>.Ok(result);
     }
 

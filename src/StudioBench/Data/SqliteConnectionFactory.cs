@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 
 namespace StudioBench.Data;
 
@@ -138,7 +140,7 @@ public sealed class SqliteConnectionFactory
             return true;
         }
 
-        // Resolve OS links / reparse points when either path exists on disk.
+        // Resolve OS links / reparse points and NTFS hard links when paths exist on disk.
         var realCandidate = ResolveFinalPathIfExists(resolvedCandidate);
         var realLive = ResolveFinalPathIfExists(resolvedLive);
         if (realCandidate is not null && realLive is not null &&
@@ -147,23 +149,36 @@ public sealed class SqliteConnectionFactory
             return true;
         }
 
-        var candidateName = Path.GetFileName(resolvedCandidate);
-        var liveName = Path.GetFileName(resolvedLive);
-        if (realCandidate is not null)
+        var candidateId = TryGetFileIdentity(resolvedCandidate);
+        if (candidateId is not null)
         {
-            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+            var liveId = TryGetFileIdentity(resolvedLive);
+            if (liveId is not null && candidateId.Value == liveId.Value)
             {
-                var realCompanion = ResolveFinalPathIfExists(resolvedLive + suffix);
-                if (realCompanion is not null &&
-                    string.Equals(realCandidate, realCompanion, StringComparison.OrdinalIgnoreCase))
+                return true;
+            }
+        }
+
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            var companionPath = resolvedLive + suffix;
+            var realCompanion = ResolveFinalPathIfExists(companionPath);
+            if (realCandidate is not null && realCompanion is not null &&
+                string.Equals(realCandidate, realCompanion, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (candidateId is not null)
+            {
+                var companionId = TryGetFileIdentity(companionPath);
+                if (companionId is not null && candidateId.Value == companionId.Value)
                 {
                     return true;
                 }
             }
         }
 
-        _ = candidateName;
-        _ = liveName;
         return false;
     }
 
@@ -189,6 +204,63 @@ public sealed class SqliteConnectionFactory
         var target = info.ResolveLinkTarget(returnFinalTarget: true);
         return Path.GetFullPath(target?.FullName ?? info.FullName);
     }
+
+    private static (uint VolumeSerialNumber, ulong FileIndex)? TryGetFileIdentity(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var handle = File.OpenHandle(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+
+            if (!GetFileInformationByHandle(handle, out var info))
+            {
+                return null;
+            }
+
+            var fileIndex = ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow;
+            return (info.VolumeSerialNumber, fileIndex);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeFileTime
+    {
+        public uint LowDateTime;
+        public uint HighDateTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public NativeFileTime CreationTime;
+        public NativeFileTime LastAccessTime;
+        public NativeFileTime LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle hFile,
+        out ByHandleFileInformation lpFileInformation);
 
     private sealed class MutexReleaser : IDisposable
     {

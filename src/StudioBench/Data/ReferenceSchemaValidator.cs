@@ -27,9 +27,10 @@ internal static partial class ReferenceSchemaValidator
 
     public static (bool IsValid, string? FailureReason) ValidateExistingVersion1(
         SqliteConnection target,
-        string referenceSchemaSql)
+        string referenceSchemaSql,
+        string expectedSchemaChecksum)
     {
-        if (!CheckScalarText(target, "PRAGMA integrity_check;", "ok"))
+        if (!CheckIntegrity(target))
         {
             return (false, "SQLite integrity_check failed.");
         }
@@ -98,7 +99,12 @@ internal static partial class ReferenceSchemaValidator
             return (false, "Index signatures do not match the canonical schema.");
         }
 
-        if (!CheckMigrationAndSingletonState(target))
+        if (ReadSchemaObjects(target, "view").Count > 0)
+        {
+            return (false, "Unexpected view objects found in database schema.");
+        }
+
+        if (!CheckMigrationAndSingletonState(target, expectedSchemaChecksum))
         {
             return (false, "SchemaMigrations or singleton StudioProfile invariants failed.");
         }
@@ -110,6 +116,9 @@ internal static partial class ReferenceSchemaValidator
 
         return (true, null);
     }
+
+    internal static bool CheckIntegrity(SqliteConnection conn) =>
+        CheckScalarText(conn, "PRAGMA integrity_check;", "ok");
 
     private static bool CheckScalarText(SqliteConnection conn, string sql, string expected)
     {
@@ -282,7 +291,9 @@ internal static partial class ReferenceSchemaValidator
         return result;
     }
 
-    private static bool CheckMigrationAndSingletonState(SqliteConnection target)
+    private static bool CheckMigrationAndSingletonState(
+        SqliteConnection target,
+        string expectedSchemaChecksum)
     {
         using (var spCmd = target.CreateCommand())
         {
@@ -313,7 +324,8 @@ internal static partial class ReferenceSchemaValidator
             if (version != ExpectedSchemaVersion ||
                 !string.Equals(name, "001_InitialSchema", StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(appliedAt) ||
-                !HexSha256Regex().IsMatch(checksum))
+                !HexSha256Regex().IsMatch(checksum) ||
+                !string.Equals(checksum, expectedSchemaChecksum, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }

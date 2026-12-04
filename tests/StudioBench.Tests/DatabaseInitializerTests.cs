@@ -243,6 +243,119 @@ public sealed class DatabaseInitializerTests
         }
     }
 
+    [Fact]
+    public void Initialize_RefusesAlteredSchemaMigrationChecksum_WithoutModifyingBytesOrEmittingEvent()
+    {
+        using var ws = new TestWorkspace();
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        ws.PublishedEvents.Clear();
+
+        using (var conn = ws.ConnectionFactory.OpenConnection())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "UPDATE SchemaMigrations SET Checksum = @bad WHERE Version = 1;";
+            cmd.Parameters.AddWithValue("@bad", new string('0', 64));
+            cmd.ExecuteNonQuery();
+        }
+
+        var hashBefore = FileSha256(ws.DatabasePath);
+        var result = ws.DatabaseInitializer.Initialize();
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.StorageIo, result.Error!.ErrorCode);
+        Assert.Empty(ws.PublishedEvents);
+        Assert.Equal(hashBefore, FileSha256(ws.DatabasePath));
+    }
+
+    [Fact]
+    public void Initialize_RefusesUnexpectedViewInVersion1Database_WithoutModifyingBytesOrEmittingEvent()
+    {
+        using var ws = new TestWorkspace();
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        ws.PublishedEvents.Clear();
+
+        using (var conn = ws.ConnectionFactory.OpenConnection())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "CREATE VIEW ExtraView AS SELECT 1 AS Value;";
+            cmd.ExecuteNonQuery();
+        }
+
+        var hashBefore = FileSha256(ws.DatabasePath);
+        var result = ws.DatabaseInitializer.Initialize();
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.StorageIo, result.Error!.ErrorCode);
+        Assert.Empty(ws.PublishedEvents);
+        Assert.Equal(hashBefore, FileSha256(ws.DatabasePath));
+    }
+
+    [Fact]
+    public void Initialize_InterruptedRestoreRecoveryRemainsRepeatableAcrossSecondInterruption()
+    {
+        using var ws = new TestWorkspace();
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        var clientService = ws.CreateClientService();
+        Assert.True(clientService.CreateClient(new CreateClientRequest { FullName = "Repeat Safe" }).IsSuccess);
+
+        var rollbackPath = Path.Combine(ws.RootDirectory, "live.rollback.repeat.tmp");
+        File.Copy(ws.DatabasePath, rollbackPath);
+        var expectedHash = FileSha256(rollbackPath);
+
+        // Simulate first interrupted replace.
+        File.WriteAllText(ws.DatabasePath, "first-interruption-garbage");
+        var markerPath = RestoreRecoveryGuard.GetMarkerPath(ws.DatabasePath);
+        File.WriteAllText(
+            markerPath,
+            JsonSerializer.Serialize(new RestoreRecoveryGuard.RestoreRecoveryMarker
+            {
+                RollbackBackupPath = rollbackPath,
+                Completed = false
+            }));
+
+        var firstRecovery = RestoreRecoveryGuard.RecoverInterruptedRestoreIfPresent(ws.DatabasePath);
+        Assert.True(firstRecovery.Ok);
+        Assert.Equal(expectedHash, FileSha256(ws.DatabasePath));
+
+        // Simulate crash right after replacing live DB before marker cleanup / second interruption with rollback intact.
+        File.Copy(ws.DatabasePath, rollbackPath, overwrite: true);
+        File.WriteAllText(ws.DatabasePath, "second-interruption-garbage");
+        File.WriteAllText(
+            markerPath,
+            JsonSerializer.Serialize(new RestoreRecoveryGuard.RestoreRecoveryMarker
+            {
+                RollbackBackupPath = rollbackPath,
+                Completed = false
+            }));
+
+        var reinit = ws.DatabaseInitializer.Initialize();
+        Assert.True(reinit.IsSuccess);
+        Assert.Equal(expectedHash, FileSha256(ws.DatabasePath));
+        Assert.False(File.Exists(markerPath));
+        Assert.False(File.Exists(rollbackPath));
+    }
+
+    [Fact]
+    public void Initialize_ReleasesWorkspaceMutexBeforePublishingInitializedEvent()
+    {
+        using var ws = new TestWorkspace();
+        var backgroundLockAcquired = false;
+
+        using var sub = ws.EventBus.Subscribe(DomainEventTypes.SystemDatabaseInitialized, _ =>
+        {
+            backgroundLockAcquired = Task.Run(() =>
+            {
+                using var bgLock = ws.ConnectionFactory.AcquireWorkspaceLock();
+                return bgLock is not null;
+            }).Wait(TimeSpan.FromSeconds(2));
+        });
+
+        var result = ws.DatabaseInitializer.Initialize();
+
+        Assert.True(result.IsSuccess);
+        Assert.True(backgroundLockAcquired);
+    }
+
     private static void CreateCustomSqliteFile(string path, string sql)
     {
         var cs = new SqliteConnectionStringBuilder

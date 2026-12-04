@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
 using StudioBench.Models;
@@ -230,4 +232,72 @@ public sealed class StudioServiceTests
         verCmd.CommandText = "PRAGMA user_version;";
         Assert.Equal(1L, verCmd.ExecuteScalar());
     }
+
+    [Theory]
+    [InlineData("user@.com")]
+    [InlineData("user@example.")]
+    [InlineData("user@a..b.com")]
+    [InlineData(".user@example.com")]
+    [InlineData("user..name@example.com")]
+    public void UpdateProfile_RejectsMalformedEmailDotPlacements(string badEmail)
+    {
+        using var ws = new TestWorkspace();
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        var studioService = ws.CreateStudioService();
+
+        var result = studioService.UpdateProfile(new UpdateStudioProfileRequest
+        {
+            StudioName = "Studio One",
+            OwnerName = "Sam Hambunan",
+            Email = badEmail,
+            CurrencySymbol = "₱"
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.ValidationFailed, result.Error!.ErrorCode);
+        Assert.Contains(
+            result.Error.FieldErrors!,
+            e => e.Field == "email" && e.Rule == ValidationRuleCodes.Pattern);
+    }
+
+    [Fact]
+    public void ExportBackup_BlocksWindowsHardLinkAliasesToLiveDatabaseAndWal()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var ws = new TestWorkspace();
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        var studioService = ws.CreateStudioService();
+        var liveHashBefore = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ws.DatabasePath)));
+
+        var dbAliasPath = Path.Combine(ws.RootDirectory, "hardlink-alias.db");
+        Assert.True(CreateHardLink(dbAliasPath, ws.DatabasePath, nint.Zero));
+
+        var dbAliasResult = studioService.ExportBackup(dbAliasPath);
+        Assert.False(dbAliasResult.IsSuccess);
+        Assert.Equal(ErrorCodes.ValidationFailed, dbAliasResult.Error!.ErrorCode);
+        Assert.Equal(ValidationRuleCodes.Pattern, dbAliasResult.Error.FieldErrors![0].Rule);
+
+        var walPath = $"{ws.DatabasePath}-wal";
+        File.WriteAllBytes(walPath, [0x01, 0x02, 0x03]);
+        var walAliasPath = Path.Combine(ws.RootDirectory, "wal-alias.db");
+        Assert.True(CreateHardLink(walAliasPath, walPath, nint.Zero));
+
+        var walAliasResult = studioService.ExportBackup(walAliasPath);
+        Assert.False(walAliasResult.IsSuccess);
+        Assert.Equal(ErrorCodes.ValidationFailed, walAliasResult.Error!.ErrorCode);
+        Assert.Equal(ValidationRuleCodes.Pattern, walAliasResult.Error.FieldErrors![0].Rule);
+
+        Assert.Equal(liveHashBefore, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(ws.DatabasePath))));
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(
+        string lpFileName,
+        string lpExistingFileName,
+        nint lpSecurityAttributes);
 }

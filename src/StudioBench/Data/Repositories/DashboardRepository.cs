@@ -26,21 +26,26 @@ public sealed class DashboardRepository
         var deadlineHorizon = today.AddDays(7);
 
         using var conn = _connectionFactory.OpenConnection();
+        using var tx = conn.BeginTransaction();
 
         var activeProjectsCount = QueryScalarInt(
             conn,
+            tx,
             "SELECT COUNT(*) FROM Projects WHERE Status IN ('InProgress', 'ForReview');");
 
         var pendingDeliverablesCount = QueryScalarInt(
             conn,
+            tx,
             @"SELECT COUNT(*)
               FROM Deliverables d
               INNER JOIN Projects p ON p.Id = d.ProjectId
               WHERE d.IsCompleted = 0 AND p.Status IN ('InProgress', 'ForReview');");
 
-        var upcomingDeadlines = ReadUpcomingDeadlines(conn, today, deadlineHorizon);
+        var upcomingDeadlines = ReadUpcomingDeadlines(conn, tx, today, deadlineHorizon);
 
-        var (totalUnpaidAmount, overdueInvoices) = ReadUnpaidAndOverdueInvoices(conn, today);
+        var (totalUnpaidAmount, overdueInvoices) = ReadUnpaidAndOverdueInvoices(conn, tx, today);
+
+        tx.Commit();
 
         return new DashboardSummary
         {
@@ -53,20 +58,23 @@ public sealed class DashboardRepository
         };
     }
 
-    private static int QueryScalarInt(SqliteConnection conn, string sql)
+    private static int QueryScalarInt(SqliteConnection conn, SqliteTransaction tx, string sql)
     {
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = sql;
         return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
     private static List<Project> ReadUpcomingDeadlines(
         SqliteConnection conn,
+        SqliteTransaction tx,
         DateOnly today,
         DateOnly deadlineHorizon)
     {
         var projects = new List<Project>();
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = @"
             SELECT Id, ClientId, Title, Category, Status, AgreedRate, RevisionsUsed, MaxRevisions, DueDate, CreatedAt
             FROM Projects
@@ -111,11 +119,13 @@ public sealed class DashboardRepository
 
     private static (decimal TotalUnpaidAmount, List<Invoice> OverdueInvoices) ReadUnpaidAndOverdueInvoices(
         SqliteConnection conn,
+        SqliteTransaction tx,
         DateOnly today)
     {
         var paymentsByInvoice = new Dictionary<int, decimal>();
         using (var payCmd = conn.CreateCommand())
         {
+            payCmd.Transaction = tx;
             payCmd.CommandText = @"
                 SELECT p.InvoiceId, p.AmountPaid
                 FROM Payments p
@@ -135,6 +145,7 @@ public sealed class DashboardRepository
         var itemsByInvoice = new Dictionary<int, List<InvoiceItem>>();
         using (var itemCmd = conn.CreateCommand())
         {
+            itemCmd.Transaction = tx;
             itemCmd.CommandText = @"
                 SELECT ii.Id, ii.InvoiceId, ii.Description, ii.Quantity, ii.UnitPrice
                 FROM InvoiceItems ii
@@ -171,6 +182,7 @@ public sealed class DashboardRepository
         var overdueInvoices = new List<Invoice>();
 
         using var invCmd = conn.CreateCommand();
+        invCmd.Transaction = tx;
         invCmd.CommandText = @"
             SELECT Id, InvoiceNumber, ClientId, ProjectId, IssueDate, DueDate, Status, TotalAmount, CurrencySymbol
             FROM Invoices

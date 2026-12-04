@@ -19,15 +19,16 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
+
+        var dateProvider = new SystemDateProvider();
+        var logger = new AppLogger(dateProvider: dateProvider);
+        _logger = logger;
+
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += OnThreadException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
         QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
-
-        var dateProvider = new SystemDateProvider();
-        var logger = new AppLogger(dateProvider: dateProvider);
-        _logger = logger;
 
         var eventBus = new InMemoryEventBus(logger);
         var connectionFactory = new SqliteConnectionFactory();
@@ -49,7 +50,7 @@ internal static class Program
         IClientService clientService = new ClientService(clientRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
 
-        // Phase 3 hook: run IInvoiceService.RefreshOverdueStatuses() immediately after startup initialization succeeds.
+        // Composed in P2B and bound to WinForms views in P2C; Phase 3 hook invokes IInvoiceService.RefreshOverdueStatuses() here.
         _ = studioService;
         _ = clientService;
         _ = dashboardService;
