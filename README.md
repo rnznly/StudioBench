@@ -2,7 +2,7 @@
 
 **StudioBench** is a 100% offline Windows desktop workspace built with **.NET 8 Windows Forms (C# 12)**, **embedded SQLite (`Microsoft.Data.Sqlite`)**, and **QuestPDF**. It unifies client management, project and deliverable tracking, revision limit enforcement, payment logging, and monochrome studio-branded A4 PDF invoicing in a zero-configuration desktop application.
 
-> **Current Repository Status (`main`):** **Phase 2 Slice A (`P2A`)** solution scaffold, frozen `1.0.3` contracts, CI workflow, and `17+` xUnit smoke tests are **landed** (`PR #3` + `1.0.3` reconciliation). **Phase 2 Slice B (`P2B` — SQLite & core backend)**, **P2C (WinForms UI)**, and **Phase 3–4 (Projects, Invoicing, QuestPDF, Ops & Installer)** are in active staged delivery per [`Contracts/Phase 2/phase_2_overview.md`](Contracts/Phase%202/phase_2_overview.md).
+> **Current Repository Status (`main`):** **Phase 2 Slice A (`P2A`)** solution scaffold, reconciled `1.0.3` contracts, CI contract/schema validation gates, and `20` xUnit smoke tests are **landed** (`PR #3`, `PR #4`, and `PR #5` at `1177d0c`). **Phase 2 Slice B (`P2B` — SQLite & core backend, Issue `#1`)**, **P2C (WinForms UI)**, and **Phase 3–4 (Projects, Invoicing, QuestPDF, Ops & Installer)** are in active staged delivery per [`Contracts/Phase 2/phase_2_overview.md`](Contracts/Phase%202/phase_2_overview.md).
 
 ---
 
@@ -35,7 +35,7 @@
 | :--- | :--- | :--- |
 | **Project Lead, Frontend & Backend** | [Reenznly (`@rnznly`)](https://github.com/rnznly) | Solution architecture (`StudioBench.*`), WinForms navigation shell (`MainShellForm`), `CodeAnastasya Minimal` dual-theme & typography, validation, and `IEventBus` UI subscriptions |
 | **Backend** | [Sam Hambunan (`@SamHambunan`)](https://github.com/SamHambunan) | SQLite `DatabaseInitializer`, `Data/schema.sql`, `SchemaMigrations`, parameterized repositories & services, `ReportExportService`, QuestPDF invoice exporter, Inno Setup packaging, and GitHub Releases |
-| **Backend, QA & Documentation** | [Efren Pongase (`@tuboa2`)](https://github.com/tuboa2) | Backend support, QA test execution, boundary-value testing (`tests/StudioBench.Tests/`), PRD/TRD/SRS/ERD/wireframes/User Manual, and documentation maintenance |
+| **Backend, QA & Documentation** | [Efren Pongase (`@tuboa2`)](https://github.com/tuboa2) | Backend support, QA test execution, `33`-case (`29` core + `4` variant) boundary-value testing (`tests/StudioBench.Tests/`), PRD/TRD/SRS/ERD/wireframes/User Manual, and documentation maintenance |
 
 ---
 
@@ -46,7 +46,7 @@ StudioBench/
 ├── README.md
 ├── LICENSE                                  # MIT License
 ├── THIRD_PARTY_NOTICES.md                   # Open-source, test & font attributions
-├── .github/workflows/ci.yml                 # Windows CI build & xUnit test workflow
+├── .github/workflows/ci.yml                 # Windows CI contract, schema, build & xUnit workflow
 ├── offline_freelancer_workspace_proposal.md # Master project proposal
 ├── StudioBench Index.md                     # Obsidian vault & documentation hub
 ├── Docs/                                    # PRD, TRD, App Flow, Architecture, Schema, Design System & Plans
@@ -56,7 +56,11 @@ StudioBench/
 ├── Original/                                # Archived pre-reconciliation snapshots (39 notes)
 ├── StudioBench.sln                          # Classic .NET 8 solution file
 ├── src/StudioBench/                         # P2A scaffold & frozen Models/Contracts (WinForms + SQLite target)
-├── tests/StudioBench.Tests/                 # xUnit scaffold smoke tests & upcoming backend/boundary suites
+├── tests/
+│   ├── validate-contracts.cjs               # Node CI OpenAPI, YAML mirror & event JSON Schema validator
+│   ├── validate_reference_schema.py         # Python SQLite DDL, index, trigger, cents & fixture verifier
+│   ├── fixtures/benchmark.sql               # Deterministic 1,000-row TRD benchmark dataset
+│   └── StudioBench.Tests/                   # xUnit scaffold smoke tests & upcoming backend/boundary suites
 └── installer/                               # (Planned — Phase 4) Inno Setup packaging script & assets
 ```
 
@@ -65,6 +69,12 @@ StudioBench/
 ## Build, Test & Run
 
 ```powershell
+# Contract & reference SQLite DDL checks (CI prerequisites)
+# (requires js-yaml@4.3.2, ajv@8.20.0, ajv-formats@3.0.1 on NODE_PATH)
+node tests/validate-contracts.cjs
+python tests/validate_reference_schema.py
+
+# .NET 8 build, tests & desktop launch
 dotnet restore StudioBench.sln
 dotnet build StudioBench.sln -c Release --no-restore
 dotnet test StudioBench.sln -c Release --no-build --verbosity normal

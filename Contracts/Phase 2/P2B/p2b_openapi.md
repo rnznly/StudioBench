@@ -38,12 +38,13 @@ Phase 2 Slice B (**P2B**) implements the embedded SQLite persistence layer (`Mic
 Per [[Docs/database_schema|database_schema.md]], `DatabaseInitializer.Initialize()` executes `Data/schema.sql` via raw `Microsoft.Data.Sqlite` (zero EF Core) at `%LocalAppData%\StudioBench\studio.db` (or a test-injected path via `SqliteConnectionFactory`):
 
 - **Connection Integrity:** `SqliteConnectionFactory` executes `PRAGMA foreign_keys = ON;` on **every** opened `SqliteConnection`.
-- **Canonical 8 Tables & 7 Indexes:**
-  - **8 Tables:** `StudioProfile`, `Clients`, `Projects`, `Deliverables`, `Invoices`, `InvoiceItems`, `Payments`, `SchemaMigrations`.
+- **Canonical 8 Tables, 7 Indexes & 4 Triggers:**
+  - **8 Tables:** `StudioProfile` (incl. persistence-internal `CurrencyLocked`), `Clients`, `Projects`, `Deliverables`, `Invoices` (incl. persistence-internal `IssuedPresentationJson` + JSON/issuance `CHECK`), `InvoiceItems`, `Payments`, `SchemaMigrations`.
   - **7 Performance Indexes (in `Data/schema.sql`):** `UX_Invoices_InvoiceNumber` (`UNIQUE`, replacing inline `UNIQUE` on `Invoices.InvoiceNumber`), `IX_Projects_ClientId`, `IX_Projects_Status_DueDate`, `IX_Deliverables_ProjectId`, `IX_Invoices_ClientId`, `IX_Invoices_Status_DueDate`, `IX_Payments_InvoiceId`.
+  - **4 Immutability & Currency-Lock Triggers:** `TR_Projects_LockCurrency`, `TR_Invoices_LockCurrency`, `TR_StudioProfile_RetainCurrency`, and `TR_Invoices_RetainPresentation` verbatim from [[Docs/database_schema|database_schema.md]].
 - **Initial Seeds & Programmatic Versioning (`PRAGMA user_version` Kept Out of `Data/schema.sql`):**
-  - Seeds singleton `StudioProfile (Id = 1)` with `StudioName = 'My Creative Studio'`, `OwnerName = ''`, `Email = ''`, `Phone = ''`, `LogoPath = ''`, `PaymentInstructions = ''`, and `CurrencySymbol = '₱'`.
-  - Inside a transaction, `DatabaseInitializer.Initialize()` reads `PRAGMA user_version;`: only when `user_version == 0` does it set `PRAGMA user_version = 1;` and insert baseline `SchemaMigrations` (`Version = 1`, `Name = '001_InitialSchema'`, `AppliedAt = UtcNow`, `Checksum = 64-hex SHA-256`). If `user_version > currentAppVersion`, `Initialize()` fails fast instead of silently continuing.
+  - Seeds singleton `StudioProfile (Id = 1)` with `StudioName = 'My Creative Studio'`, `OwnerName = ''`, `Email = ''`, `Phone = ''`, `LogoPath = ''`, `PaymentInstructions = ''`, `CurrencyLocked = 0`, and `CurrencySymbol = '₱'`.
+  - `DatabaseInitializer.Initialize()` acquires the cross-process workspace lock, recovers any interrupted restore marker first, reads `PRAGMA user_version;`, and rejects newer unsupported versions (`> currentAppVersion`) or non-empty unrecognized `user_version == 0` files without writing. Only on an empty `user_version == 0` DB does it execute `Data/schema.sql`, set `PRAGMA user_version = 1;`, and insert baseline `SchemaMigrations` (`Version = 1`, `Name = '001_InitialSchema'`, `AppliedAt = UtcNow`, `Checksum = 64-hex SHA-256`) inside one transaction.
 - **Version Field Disambiguation:** SQLite `PRAGMA user_version` (`1` in P2B, returned in `DatabaseInitResult.schemaVersion`) is an **integer** database schema version, distinct from `DomainEventEnvelope.schemaVersion` (which is the **string** `"1.0"`).
 
 ---
@@ -55,7 +56,7 @@ All field constraints, regexes, error codes, and `fieldErrors[].rule` values mat
 1. **Seeded `StudioProfile.OwnerName == ""` vs. `UpdateStudioProfileRequest`:**
    - `Data/schema.sql` seeds `StudioProfile (Id = 1)` with `OwnerName = ''`.
    - `GET /studio/profile` (`IStudioService.GetProfile()`) **must never reject** this initial seeded row — return `ownerName: ""` and `isConfigured: false` cleanly until configured.
-   - `PUT /studio/profile` accepts `UpdateStudioProfileRequest` (`studioName` `2..100` and `ownerName` `2..100` after whitespace trimming, plus `currencySymbol` `1..5`) and returns the persisted `StudioProfile` (`id` `readOnly`, `isConfigured: true`).
+   - `PUT /studio/profile` accepts `UpdateStudioProfileRequest` (`studioName` `2..100` and `ownerName` `2..100` after whitespace trimming, plus `currencySymbol` `1..5`), returns the persisted `StudioProfile` (`id` `readOnly`, `isConfigured: true`), and returns `409 ERR_INVALID_STATE_TRANSITION` if `currencySymbol` is changed after any project or invoice exists (`CurrencyLocked == 1`).
 2. **String Sanitization, ECMA-262 Regexes & `Client.activeProjectsCount`:**
    - Trim leading and trailing whitespace on all incoming strings before validation and persistence.
    - Empty or whitespace-only **required** strings fail with `ERR_VALIDATION_FAILED` (`422`, rule `REQUIRED` or `MIN_LENGTH`).
@@ -97,7 +98,7 @@ Do **not** implement any of the following in P2B:
 - **Phase 3 (Core Projects, Deliverables, Invoices, Payments & QuestPDF):** `IProjectService`, `IInvoiceService` (including `PUT /invoices/{invoiceId}` and `RefreshOverdueStatuses()`), `IPdfExportService`, `ProjectRepository`, `DeliverableRepository`, `InvoiceRepository`, `PaymentRepository`, and the remaining `11` Stage 1 paths / `15` operations (`/projects*`, `/deliverables/*`, `/invoices*`).
 - **Stages 2–4 Operational Capabilities:** Single-record lookups (`GET /{clients,projects,invoices}/{id}`), `GET /clients/{clientId}/summary`, `DELETE /deliverables/{deliverableId}`, `POST /invoices/{invoiceId}/void`, `POST /studio/restore`, `GET /system/health`, `GET /system/version`, `POST /system/first-launch/verify`, `POST /system/diagnostics/export`, `POST /reports/revenue/export-csv`, `POST /system/demo-data/clear`, `MigrationService`, `DemoSeedService`, `GET /system/release/manifest`, `ERR_INVALID_BACKUP_FILE`, `ERR_DATABASE_LOCKED`, or Stage 3–4 error codes.
 - **P2C (UI Layer):** CodeAnastasya Minimal views (`DashboardView`, `ClientsView`, `ProjectsView`, `InvoicesView`, `SettingsView`), bundled `Assets/Fonts/*.ttf`, and `ErrorProvider` wiring.
-- **P2D (Phase 2 QA Only) & Phase 4 (Full Suite & Release Packaging):** `P2D` owns Phase 2 QA verification ONLY; the full `29`-test Stage 4 boundary suite ([[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]]) and final `installer/setup.iss` `v1.0.0` release belong to **Phase 4**.
+- **P2D (Phase 2 QA Only) & Phase 4 (Full Suite & Release Packaging):** `P2D` owns Phase 2 QA verification ONLY; the full `33`-test Stage 4 boundary suite (`29` core + `4` variant cases in [[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]]) and final `installer/setup.iss` `v1.0.0` release belong to **Phase 4**.
 
 ---
 

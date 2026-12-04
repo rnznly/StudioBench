@@ -100,7 +100,7 @@ Domain Event (`system.demo_data.cleared`):
 {
   "outputPath": "C:\\Users\\<redacted>\\Documents\\StudioBench\\backups\\studio-2026-11-30.db",
   "bytesWritten": 98304,
-  "rowCount": 8
+  "rowCount": null
 }
 ```
 

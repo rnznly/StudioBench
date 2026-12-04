@@ -53,16 +53,16 @@ Existing cloud-based project management and invoicing platforms require recurrin
 - **Revision Counter:** Track `RevisionsUsed` against `MaxRevisions` (default `3`). Clicking `+1 Revision` remains permitted when pre-increment `RevisionsUsed >= MaxRevisions`, and triggers `project.revision.limit_exceeded` plus a **`2px` solid `Ink`-bordered `! LIMIT EXCEEDED` badge** with pulsing status dot ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]) whenever post-increment `RevisionsUsed > MaxRevisions` (keeping solid inverted `Ink` reserved exclusively for the single primary CTA per view).
 
 ### 4. Invoicing, Payments & Branded PDF Export
-- Auto-generated gap-free sequential invoice numbers inside `BEGIN IMMEDIATE` transactions (e.g., `INV-2026-001` following `INV-YYYY-NNN`), issue date, due date, `CurrencySymbol` snapshot, `LastOverdueAlertDate`, and status (`Draft`, `Unpaid`, `Partial`, `Paid`, `Overdue`, `Void` with optional `VoidReason` up to 200 chars; past-due `Partial` retains `Status = Partial` with `isOverdue = true`). Draft invoices can be edited (`PUT /invoices/{invoiceId}`) before issuance; invoices are never hard-deleted.
-- Dynamic line items (description, quantity, unit price, automatic C# `decimal` `MidpointRounding.AwayFromZero` per-line rounding and total calculation — zero SQLite-side float arithmetic).
+- Auto-generated gap-free sequential invoice numbers inside `BEGIN IMMEDIATE` transactions (e.g., `INV-2026-001` following `INV-YYYY-NNN`), issue date, due date, `CurrencySymbol` snapshot, `IssuedPresentationJson` immutable snapshot captured upon issuance (preserving issued PDF branding/footer across later profile changes), `LastOverdueAlertDate`, and status (`Draft`, `Unpaid`, `Partial`, `Paid`, `Overdue`, `Void` with optional `VoidReason` up to 200 chars; past-due `Partial` retains `Status = Partial` with `isOverdue = true`). Draft invoices can be edited (`PUT /invoices/{invoiceId}`) before issuance; invoices are never hard-deleted.
+- Dynamic line items (description, quantity, unit price, automatic C# `decimal` `MidpointRounding.AwayFromZero` per-line rounding and total calculation — stored in SQLite as `INTEGER` minor-unit cents with zero SQLite-side float arithmetic and a `99,999,999,999.99` computed invoice ceiling).
 - **Payment Logging:** Record full or partial payments (date, amount, method such as Cash, Bank Transfer, or E-Wallet, and reference number) to automatically recalculate remaining balances while blocking overpayments.
-- **Voiding & Revenue Export:** Void unpaid `Draft`, `Unpaid`, or `Overdue` invoices (`AmountPaid == 0.00`), and export date-filtered revenue CSVs (`IReportExportService`) with OWASP formula neutralization.
-- **One-Click PDF Export:** Generate clean, print-ready Light-theme A4 monochrome studio-branded PDF invoices (`ExportResult`) using QuestPDF ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]) featuring the freelancer's studio logo, contact details, default currency (`₱`), and payment instructions.
+- **Voiding & Revenue Export:** Void unpaid `Draft`, `Unpaid`, or `Overdue` invoices (`AmountPaid == 0.00`), and export date-filtered revenue CSVs (`IReportExportService`) with OWASP formula neutralization and atomic sibling-temp placement.
+- **One-Click PDF Export:** Generate clean, print-ready Light-theme A4 monochrome studio-branded PDF invoices (`ExportResult`) using QuestPDF ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]) featuring the freelancer's captured `IssuedPresentationJson` studio logo, contact details, currency (`₱` default; workspace currency locks after first project/invoice), and payment instructions.
 
 ### 5. Studio Profile, Local Backup & Diagnostics
-- Configure freelancer/studio name, owner name, logo image path, contact info, default currency symbol (`₱`), invoice payment footer, and UI theme (`System` / `Light` / `Dark`).
-- **Local Backup & Restore:** One-click online SQLite backup (`SqliteConnection.BackupDatabase` returning `ExportResult`, forbidding backup onto active `studio.db`) and staged, integrity-checked restore (`PRAGMA integrity_check`, `PRAGMA foreign_key_check;`, column/schema validation, `PRAGMA user_version` check, cross-table `Invoices.ClientId == Projects.ClientId` check, active connection disposal, and `.bak` rollback).
-- **Operational Readiness (Stages 3–4):** First-launch verification, redacted diagnostics bundle export, schema migration runner (`SchemaMigrations`), demo workspace seed/clear (`DemoSeedService`), and release manifest validation.
+- Configure freelancer/studio name, owner name, logo image path, contact info, default currency symbol (`₱`, locked after the first project or invoice), invoice payment footer, and UI theme (`System` / `Light` / `Dark`).
+- **Local Backup & Restore:** One-click online SQLite backup (`SqliteConnection.BackupDatabase` returning `ExportResult`, forbidding backup onto active `studio.db`) and live-volume staged restore following [[Docs/database_schema#6. Backup, Restore & Schema Evolution]] (`PRAGMA integrity_check`, `PRAGMA foreign_key_check`, reference-DDL table/trigger/`index_list`/`index_xinfo`/`SchemaMigrations` checks, cross-table/currency/snapshot verification, `PRAGMA user_version` compatibility, same-volume `File.Replace` with durable recovery marker, and startup pre-init recovery).
+- **Operational Readiness (Stages 3–4):** First-launch verification, redacted diagnostics bundle export, schema migration runner (`SchemaMigrations`), isolated `demo.db` demo workspace seed/clear (`DemoSeedService`), and release manifest validation.
 
 ## Database Architecture & Zero-Setup Rule
 
@@ -87,6 +87,7 @@ erDiagram
         string LogoPath
         string PaymentInstructions
         string CurrencySymbol
+        bool CurrencyLocked
     }
 
     CLIENTS {
@@ -106,7 +107,7 @@ erDiagram
         string Title
         string Category
         string Status
-        decimal AgreedRate
+        int AgreedRate
         int RevisionsUsed
         int MaxRevisions
         date DueDate
@@ -128,8 +129,9 @@ erDiagram
         date IssueDate
         date DueDate
         string Status
-        decimal TotalAmount
+        int TotalAmount
         string CurrencySymbol
+        string IssuedPresentationJson
         date LastOverdueAlertDate
         string VoidReason
     }
@@ -139,13 +141,13 @@ erDiagram
         int InvoiceId FK
         string Description
         int Quantity
-        decimal UnitPrice
+        int UnitPrice
     }
 
     PAYMENTS {
         int Id PK
         int InvoiceId FK
-        decimal AmountPaid
+        int AmountPaid
         date PaymentDate
         string PaymentMethod
         string ReferenceNo
@@ -198,7 +200,7 @@ erDiagram
 - `README.md` — Project overview, build/test instructions, team roster (`Reenznly` `@rnznly`, `Sam Hambunan` `@SamHambunan`, `Efren Pongase` `@tuboa2`), and download link to Releases
 - `LICENSE` — MIT repository license
 - `THIRD_PARTY_NOTICES.md` — Library, typeface, and tooling attributions
-- `.github/workflows/ci.yml` — Automated Windows CI (`dotnet restore`, `build -c Release`, `test -c Release`)
+- `.github/workflows/ci.yml` — Automated Windows CI (`tests/validate-contracts.cjs`, `tests/validate_reference_schema.py`, and `dotnet restore`, `build -c Release`, `test -c Release`)
 - [[offline_freelancer_workspace_proposal|offline_freelancer_workspace_proposal.md]] — Master project proposal
 - `Docs/` — [[Docs/prd|prd.md]], [[Docs/trd|trd.md]], [[Docs/app_flow|app_flow.md]], [[Docs/backend_architecture|backend_architecture.md]], [[Docs/database_schema|database_schema.md]], [[Docs/delivery_integration_contracts|delivery_integration_contracts.md]], [[Docs/implementation_plan|implementation_plan.md]], [[Docs/mvp_delivery_scope|mvp_delivery_scope.md]], [[Docs/mvp_implementation_plan|mvp_implementation_plan.md]], and [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]] *(plus Phase 3/4 companion deliverables led by `@tuboa2`: `01-SRS/`, `02-Persona-and-Problem/`, `03-Diagrams/`, `04-Wireframes/`, `05-User-Manual/`, `testing-and-qa-stage-2.md`, `packaging-and-installer-stage-3.md`, `release-and-deployment-stage-3.md`, `user-manual-stage-3.md`)*
 - `Contracts/` — Cumulative Stage 1–4 API, event, validation, example, boundary-test, and handoff contracts ([[Contracts/Stage 1/contracts_stage_1|Stage 1]], [[Contracts/Stage 2/contracts_stage_2|Stage 2]], [[Contracts/Stage 3/contracts_stage_3|Stage 3]], [[Contracts/Stage 4/contracts_stage_4|Stage 4]]) and Phase 2 execution slice contracts (`Contracts/Phase 2/`: [[Contracts/Phase 2/phase_2_overview|phase_2_overview.md]], [[Contracts/Phase 2/P2A/p2a_openapi|P2A]], [[Contracts/Phase 2/P2B/p2b_openapi|P2B]])
@@ -214,7 +216,7 @@ erDiagram
 | **Phase 1: Planning, Design & Contracts** | Lock `StudioBench` naming, initialize unified `StudioBench` repository, freeze [[Docs/prd\|PRD]], [[Docs/trd\|TRD]], [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]], [[Docs/database_schema\|ERD / Schema]], and Stage 1–4 Contracts ([[Contracts/Stage 1/contracts_stage_1\|Stage 1]], [[Contracts/Stage 2/contracts_stage_2\|Stage 2]], [[Contracts/Stage 3/contracts_stage_3\|Stage 3]], [[Contracts/Stage 4/contracts_stage_4\|Stage 4]]) + Phase 2 slices ([[Contracts/Phase 2/phase_2_overview\|Phase 2 Overview]]) |
 | **Phase 2: Core Backend & UI Shell (`P2A`–`P2D`)** | **P2A** *(Merged PR `#3`)* solution scaffold & frozen contracts; **P2B** `DatabaseInitializer` (`Microsoft.Data.Sqlite` + `Data/schema.sql`), `InMemoryEventBus`, `StudioProfile`, `Client` CRUD/Archive/Unarchive & Dashboard KPI service; **P2C** `MainShellForm`, `SettingsView`, `ClientsView`, `DashboardView` shell; **P2D** Phase 2 QA verification |
 | **Phase 3: Projects, Invoicing & Hardening** | Build Projects/Deliverables/Revisions module, Invoice builder & Draft editing, Payment logging, Invoice voiding, Backup/Restore, live `RefreshOverdueStatuses()`, Light-theme QuestPDF export, and Phase 3 companion docs (`testing-and-qa-stage-2.md`, `01-SRS/`–`04-Wireframes/`) |
-| **Phase 4: Dashboard Sync, Stage 3–4 Ops & Installer** | Complete full live Dashboard KPIs, CSV revenue export (`IReportExportService`), diagnostics bundle, `SchemaMigrations`, `DemoSeedService` (seed/clear), `StudioBench.Tests` (`29` boundary tests), Inno Setup `StudioBench-Setup-v1.0.0.exe`, clean-PC & reinstall-over-data verification, User Manual (`05-User-Manual/`, `user-manual-stage-3.md`), and GitHub Release `v1.0.0` |
+| **Phase 4: Dashboard Sync, Stage 3–4 Ops & Installer** | Complete full live Dashboard KPIs, CSV revenue export (`IReportExportService`), diagnostics bundle, `SchemaMigrations`, isolated `demo.db` `DemoSeedService` (seed/clear), `StudioBench.Tests` (`33` boundary tests: `29` core + `4` variant cases), Inno Setup `StudioBench-Setup-v1.0.0.exe`, clean-PC & reinstall-over-data verification, User Manual (`05-User-Manual/`, `user-manual-stage-3.md`), and GitHub Release `v1.0.0` |
 
 ---
 

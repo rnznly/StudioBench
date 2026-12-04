@@ -9,10 +9,11 @@
 
 ## Vault Graph Architecture
 
+- **Repository Entry & CI Hub:** [[README|README.md]] · [ci.yml](.github/workflows/ci.yml) · [validate-contracts.cjs](tests/validate-contracts.cjs) · [validate_reference_schema.py](tests/validate_reference_schema.py) · [benchmark.sql](tests/fixtures/benchmark.sql)
 - **Vision & Requirements Hub:** [[offline_freelancer_workspace_proposal|Project Proposal]] → [[Docs/prd|PRD]] ↔ [[Docs/trd|TRD]] ↔ [[Docs/app_flow|Application Flow]] ↔ [[Docs/backend_architecture|Backend Architecture]] ↔ [[Docs/database_schema|Database Schema]]
 - **Design System Hub:** [[Docs/CodeAnastasyaMinimal|CodeAnastasya Minimal]] ↔ all `Docs/*` and `Contracts/Stage 1..4/*`
 - **Delivery & Scope Governance:** [[Docs/mvp_delivery_scope|MVP Delivery Scope]] ↔ [[Docs/mvp_implementation_plan|MVP Implementation Plan]] ↔ [[Docs/implementation_plan|Master Implementation Plan]] ↔ [[Docs/delivery_integration_contracts|Delivery & Integration Contracts]]
-- **Cumulative Stage Contract Chain:** [[Contracts/Stage 1/contracts_stage_1|Stage 1]] → [[Contracts/Stage 2/contracts_stage_2|Stage 2]] → [[Contracts/Stage 3/contracts_stage_3|Stage 3]] → [[Contracts/Stage 4/contracts_stage_4|Stage 4]] (including [[Contracts/Stage 4/boundary_tests_stage_4|29 Boundary Tests]])
+- **Cumulative Stage Contract Chain:** [[Contracts/Stage 1/contracts_stage_1|Stage 1]] → [[Contracts/Stage 2/contracts_stage_2|Stage 2]] → [[Contracts/Stage 3/contracts_stage_3|Stage 3]] → [[Contracts/Stage 4/contracts_stage_4|Stage 4]] (including [[Contracts/Stage 4/boundary_tests_stage_4|33 Boundary Tests (29 Core + 4 Variants)]])
 - **Pre-Reconciliation Archive (`39` Notes):** Every reconciled active note links back to its verbatim snapshot under `Original/`, and each `Original/` note carries an `Updated StudioBench Version` link forward.
 
 ---
@@ -74,7 +75,7 @@
 | Examples | [[Contracts/Stage 3/examples_stage_3\|examples_stage_3]] | [[Original/Contracts/Stage 3/examples_stage_3\|Original]] |
 | Handoff Protocol | [[Contracts/Stage 3/handoff_stage_3\|handoff_stage_3]] | [[Original/Contracts/Stage 3/handoff_stage_3\|Original]] |
 
-### Stage 4 (`1.0.3-stage4` — 31 Paths / 41 Ops · 32 Events · 14 Error Codes · 29 Boundary Tests)
+### Stage 4 (`1.0.3-stage4` — 31 Paths / 41 Ops · 32 Events · 14 Error Codes · 33 Boundary Tests [29 Core + 4 Variants])
 | File | Updated Canonical Note | Archived Original Note |
 | :--- | :--- | :--- |
 | Overview | [[Contracts/Stage 4/contracts_stage_4\|contracts_stage_4]] | [[Original/Contracts/Stage 4/contracts_stage_4\|Original]] |
@@ -90,12 +91,12 @@
 
 ## Phase 2 Execution Slice Contracts (P2A & P2B)
 
-Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices (`p2a_openapi.yaml` and `p2b_openapi.yaml` stay synced 1-to-1 with their `.md` specs). `P2C` (WinForms UI Shell — CodeAnastasya Minimal) and `P2D` (Phase 2 QA & Contract Verification — strictly Phase 2 QA; Stage 4 `29`-test suite and `setup.iss` belong to Phase 4) are planned as the next Phase 2 slices once `P2B` lands on `main`.
+Execution packs breaking Phase 2 into agent-ready, non-overlapping coding slices (`p2a_openapi.yaml` and `p2b_openapi.yaml` stay synced 1-to-1 with their `.md` specs). `P2C` (WinForms UI Shell — CodeAnastasya Minimal) and `P2D` (Phase 2 QA & Contract Verification — strictly Phase 2 QA; Stage 4 `33`-test suite [`29` core + `4` variants] and `setup.iss` belong to Phase 4) are planned as the next Phase 2 slices once `P2B` lands on `main`.
 
 | Slice / File | Purpose | Status |
 | :--- | :--- | :--- |
-| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active (P2A Merged — P2B Ready)` |
-| [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi]] | P2A frozen contracts & solution scaffold (`1.0.3-p2a`, `3` paths / `3` ops, `21` schemas, `21` events; `p2a_openapi.yaml` synced 1-to-1) | `Merged & Reconciled (PR #3 / 3b5c87e + 1.0.3)` |
-| [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue]] | GitHub issue (`feat/p2a-solution-scaffold`) for Reenznly (`@rnznly`) | `Merged & Reconciled (PR #3 / 3b5c87e + 1.0.3)` |
-| [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.3-p2b`, `8` paths / `10` ops incl. `unarchiveClient`, `13` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `7` active events; `p2b_openapi.yaml` synced 1-to-1) | `Ready for Implementation` |
-| [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | Ready-to-paste GitHub issue (`feat/p2b-core-backend`, Track B1 Sam Hambunan `@SamHambunan` [incl. `SolutionScaffoldSmokeTests.cs`] + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Ready for Implementation` |
+| [[Contracts/Phase 2/phase_2_overview\|phase_2_overview]] | Phase 2 roadmap, dependency DAG, branch/PR policy (`@rnznly`, `@SamHambunan`, `@tuboa2`), strict slice boundaries, and multi-agent issue protocol | `Active (P2A Merged via PR #3/#4/#5 — P2B Ready)` |
+| [[Contracts/Phase 2/P2A/p2a_openapi\|p2a_openapi]] | P2A frozen contracts & solution scaffold (`1.0.3-p2a`, `3` paths / `3` ops, `21` schemas, `21` events; `p2a_openapi.yaml` synced 1-to-1) | `Merged & Reconciled (PR #3 / 3b5c87e + PR #4/#5)` |
+| [[Contracts/Phase 2/P2A/p2a_github_issue\|p2a_github_issue]] | GitHub issue (`feat/p2a-solution-scaffold`) for Reenznly (`@rnznly`) | `Merged & Reconciled (PR #3 / 3b5c87e)` |
+| [[Contracts/Phase 2/P2B/p2b_openapi\|p2b_openapi]] | P2B SQLite data layer & Stage 1 core backend spec (`1.0.3-p2b`, `8` paths / `10` ops incl. `unarchiveClient`, `13` schemas incl. `UpdateStudioProfileRequest` & `ExportResult`, `7` active events; `p2b_openapi.yaml` synced 1-to-1) | `Ready for Implementation (Issue #1)` |
+| [[Contracts/Phase 2/P2B/p2b_github_issue\|p2b_github_issue]] | Ready-to-paste GitHub issue (`feat/p2b-core-backend`, Issue `#1`, Track B1 Sam Hambunan `@SamHambunan` [incl. `SolutionScaffoldSmokeTests.cs`] + Track B2 Reenznly `@rnznly`, QA Efren Pongase `@tuboa2`) | `Active Issue #1` |

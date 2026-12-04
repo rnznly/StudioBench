@@ -14,7 +14,7 @@
 | Method & Path | `operationId` | C# Service Method | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GET /system/health` | `getSystemHealth` | `IDatabaseHealthService.GetSystemHealth()` | Verifies SQLite file, `PRAGMA foreign_keys`, `PRAGMA user_version` (`schemaVersion`), and 8 SQLite tables (`7` core + `SchemaMigrations`, `'001_InitialSchema'`) |
-| `POST /studio/restore` | `restoreDatabaseBackup` | `IStudioService.RestoreDatabaseBackup(sourceBackupPath)` | Copies `.db`/`.sqlite` backup to staging, validates `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, expected columns, `SchemaMigrations`, cross-table client consistency, and `PRAGMA user_version`, then swaps with `.bak` rollback |
+| `POST /studio/restore` | `restoreDatabaseBackup` | `IStudioService.RestoreDatabaseBackup(sourceBackupPath)` | Stages `.db`/`.sqlite` backup on live volume, verifies reference DDL tables/triggers/indexes/`SchemaMigrations`, and replaces atomically via `File.Replace` + durable recovery marker (`SystemHealth`) |
 | `GET /clients/{clientId}` | `getClientById` | `IClientService.GetClientById(clientId)` | Loads a single client (with `activeProjectsCount`) for editing |
 | `GET /clients/{clientId}/summary` | `getClientSummary` | `IClientService.GetClientSummary(clientId)` | Returns project counts and total billed/paid/unpaid (excluding `Draft` and `Void` invoices) for Client detail drawer |
 | `POST /clients/{clientId}/unarchive` *(Stage 1 carried forward)* | `unarchiveClient` | `IClientService.UnarchiveClient(clientId)` | Restores a soft-archived client into active selectors and emits `client.record.unarchived` |
