@@ -319,7 +319,7 @@ paths:
     post:
       tags: [Studio]
       operationId: restoreDatabaseBackup
-      summary: Copy backup to temp staging, validate PRAGMA integrity_check, PRAGMA foreign_key_check, cross-table invariants, schema version compatibility, and all 8 required tables (7 core + SchemaMigrations) before swapping with automatic .bak rollback
+      summary: Stage backup on live volume, validate PRAGMA integrity_check, PRAGMA foreign_key_check, reference-DDL tables/triggers/indexes/migrations, cross-table/currency/snapshot invariants, and PRAGMA user_version compatibility before same-volume File.Replace swap and durable recovery per Docs/database_schema.md Section 6
       requestBody:
         required: true
         content:

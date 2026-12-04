@@ -10,7 +10,7 @@
 | **UI & PDF Design Spec** | [[Docs/CodeAnastasyaMinimal\|CodeAnastasyaMinimal.md]] |
 | **Status** | Ready for Sign-Off (Pending Exit Gate) |
 
-> **Scope Split vs. Stage 4:** Stage 3 governs **Release Candidate Packaging (`v1.0.0-rc`), Diagnostics, and CSV Export Readiness**. Final production **`v1.0.0` GA GitHub Release** (including `SchemaMigrations`, `DemoSeedService`, `ReleaseManifest`, and the 29-test boundary defense matrix) lives strictly in Stage 4 ([[Contracts/Stage 4/handoff_stage_4|Stage 4 Handoff Protocol]]).
+> **Scope Split vs. Stage 4:** Stage 3 governs **Release Candidate Packaging (`v1.0.0-rc`), Diagnostics, and CSV Export Readiness**. Final production **`v1.0.0` GA GitHub Release** (including `SchemaMigrations`, `DemoSeedService`, `ReleaseManifest`, and the `33`-test [`29` core + `4` variant] boundary defense matrix) lives strictly in Stage 4 ([[Contracts/Stage 4/handoff_stage_4|Stage 4 Handoff Protocol]]).
 
 ## Stage 3 Contract Markdown Pack (7 Files)
 - [[Contracts/Stage 3/contracts_stage_3|contracts_stage_3.md]] — Master Stage 3 overview, delta summary, and `StudioBench.*` C# mapping

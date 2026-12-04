@@ -16,7 +16,7 @@
 
 ### Invoice and export invariants
 
-Invoice create and draft edit reject archived clients with `409 ERR_INVALID_STATE_TRANSITION`. Inside the write transaction, validate every line, sum the rounded lines, and reject totals above `99,999,999,999.99` (`422 ERR_VALIDATION_FAILED`, `items`, `RANGE`) before allocating an invoice number or changing any rows. Read balances and apply payments under the same write lock. A failed payment emits no event. The same-currency and issued-presentation rules in [[Docs/database_schema]] govern every creation, issue and subsequent PDF export. A profile currency change after the first project or invoice returns `409 ERR_INVALID_STATE_TRANSITION`.
+Invoice create and draft edit reject archived clients with `409 ERR_INVALID_STATE_TRANSITION`. Inside the write transaction, validate every line, sum the rounded lines, and reject totals above `99,999,999,999.99` (`422 ERR_VALIDATION_FAILED`, `items`, `RANGE`) before allocating an invoice number or changing any rows. Read balances and apply payments under the same write lock. A failed payment emits no event. The same-currency and issued-presentation rules in [[Docs/database_schema]] (`CurrencyLocked` and `IssuedPresentationJson` are persistence-internal SQLite columns enforced by DB triggers rather than exposed in API DTOs) govern every creation, issue and subsequent PDF export. A profile currency change after the first project or invoice returns `409 ERR_INVALID_STATE_TRANSITION`.
 
 Write a PDF or revenue CSV to a unique sibling temporary file. Flush and close the completed file, then atomically replace an existing destination or atomically move into an unused name. Cancellation, rendering errors and I/O failures preserve any previous destination. Remove the temporary file. Return `ExportResult` and publish success only after successful placement.
 
@@ -169,7 +169,7 @@ Write a PDF or revenue CSV to a unique sibling temporary file. Flush and close t
 | `ERR_ENTITY_IN_USE` | `409` | `[Reserved — SQLite ON DELETE RESTRICT safety guard]` Cannot hard-delete record referenced by active child records; entity lifecycle uses `archiveClient` / Stage 2 `voidInvoice` |
 | `ERR_INVOICE_EMPTY` | `422` | Cannot issue, create/submit as Unpaid, or export an invoice with zero line items or zero total |
 | `ERR_OVERPAYMENT_NOT_ALLOWED` | `422` | Payment exceeds remaining invoice balance |
-| `ERR_INVALID_STATE_TRANSITION` | `409` | Requested status change or lifecycle action (e.g., invalid project transition, editing non-Draft invoice, paying Draft/Paid, exporting Draft PDF) violates lifecycle rules |
+| `ERR_INVALID_STATE_TRANSITION` | `409` | Requested status change or lifecycle action (e.g., invalid project transition, `createInvoice`/`updateDraftInvoice` on archived client, editing non-`Draft` invoice, changing profile currency after first project/invoice, paying `Draft`/`Paid`, exporting `Draft` PDF) violates lifecycle rules |
 | `ERR_STORAGE_IO` | `500` | SQLite write, backup, or QuestPDF file export I/O error |
 
 ## Canonical `fieldErrors[].rule` Catalog

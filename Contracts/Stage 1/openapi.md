@@ -463,7 +463,7 @@ paths:
       summary: Create a new invoice with line items (minItems 1 for Draft and Unpaid)
       description: >
         Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
-        Enforces Client.isArchived == false (422 ERR_VALIDATION_FAILED if archived) and generates
+        Enforces Client.isArchived == false and generates
         the gap-free annual INV-YYYY-NNN number inside a BEGIN IMMEDIATE SQLite transaction.
       requestBody:
         required: true

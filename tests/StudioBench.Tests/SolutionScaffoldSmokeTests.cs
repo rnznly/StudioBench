@@ -226,6 +226,14 @@ public sealed class SolutionScaffoldSmokeTests
             Assert.True(busResult.IsSuccess);
             Assert.True(busResult.Data!.EventBusRegistered);
 
+            var wiredService = new AppBootstrapService(
+                localDataDirectory: tempDir,
+                eventBus: new NoOpEventBus(),
+                isP2BBackendWired: true);
+            var wiredInfo = wiredService.GetRuntimeInfo();
+            Assert.True(wiredInfo.IsSuccess);
+            Assert.True(wiredInfo.Data!.IsP2BBackendWired);
+
             File.WriteAllText(blockingFile, "lock");
             var failingService = new AppBootstrapService(localDataDirectory: blockingFile);
             var failResult = failingService.VerifyScaffold();
