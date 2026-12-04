@@ -283,6 +283,8 @@ public sealed class MainShellForm : Form
 
     internal string StudioHeaderTitle => _studioDisplayName;
 
+    internal bool HasLoadedStudioLogoForTest => _studioLogoImage is not null;
+
     internal string ThemeCycleButtonTextForTest => _themeCycleBtn.Text;
 
     internal IReadOnlyList<Control> NavControlsForTest =>
