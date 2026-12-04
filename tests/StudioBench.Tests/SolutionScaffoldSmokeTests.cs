@@ -151,13 +151,53 @@ public sealed class SolutionScaffoldSmokeTests
     /// Track B1 replaces this assertion in P2B once the 8-table + 7-index SQLite DDL lands.
     /// </summary>
     [Fact]
-    public void SchemaSqlPlaceholder_IsCopiedToOutputWithoutDdl()
+    public void SchemaSql_IsCopiedToOutputAndDefinesCanonicalTablesIndexesAndTriggers()
     {
         var schemaSqlPath = Path.Combine(AppContext.BaseDirectory, "Data", "schema.sql");
-        Assert.True(File.Exists(schemaSqlPath), $"Expected copied placeholder at {schemaSqlPath}");
+        Assert.True(File.Exists(schemaSqlPath), $"Expected copied schema at {schemaSqlPath}");
 
         var content = File.ReadAllText(schemaSqlPath);
-        Assert.DoesNotContain("CREATE TABLE", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PRAGMA user_version", content, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var table in new[]
+        {
+            "StudioProfile",
+            "Clients",
+            "Projects",
+            "Deliverables",
+            "Invoices",
+            "InvoiceItems",
+            "Payments",
+            "SchemaMigrations"
+        })
+        {
+            Assert.Contains($"CREATE TABLE IF NOT EXISTS {table}", content, StringComparison.Ordinal);
+        }
+
+        foreach (var index in new[]
+        {
+            "UX_Invoices_InvoiceNumber",
+            "IX_Projects_ClientId",
+            "IX_Projects_Status_DueDate",
+            "IX_Deliverables_ProjectId",
+            "IX_Invoices_ClientId",
+            "IX_Invoices_Status_DueDate",
+            "IX_Payments_InvoiceId"
+        })
+        {
+            Assert.Contains($"INDEX IF NOT EXISTS {index}", content, StringComparison.Ordinal);
+        }
+
+        foreach (var trigger in new[]
+        {
+            "TR_Projects_LockCurrency",
+            "TR_Invoices_LockCurrency",
+            "TR_StudioProfile_RetainCurrency",
+            "TR_Invoices_RetainPresentation"
+        })
+        {
+            Assert.Contains($"CREATE TRIGGER IF NOT EXISTS {trigger}", content, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
