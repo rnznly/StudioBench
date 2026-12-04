@@ -178,6 +178,14 @@ public sealed class DashboardView : UserControl, IThemeableView
 
     internal string UnpaidStatText => _unpaidBalanceCell.HeroText;
 
+    internal int DeadlinesRowCountForTest =>
+        _currentSummary.UpcomingDeadlines.Count == 0 ? 0 : _deadlinesList.Controls.Count;
+
+    internal int OverdueRowCountForTest =>
+        _currentSummary.OverdueInvoices.Count == 0 ? 0 : _overdueList.Controls.Count;
+
+    internal bool IsOverdueCriticalAlertActiveForTest => _overdueInvoicesCell.IsCriticalAlertActive;
+
     internal void TriggerKpiDrillDownForTest(string preset)
     {
         switch (preset)
@@ -544,6 +552,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         private readonly StatusPillLabel? _alertPill;
         private readonly Action _onClick;
         private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
+        private bool _criticalAlertActive;
 
         public KpiCell(string titleText, string footerText, Action onClick, bool supportsCriticalAlert = false)
         {
@@ -641,11 +650,14 @@ public sealed class DashboardView : UserControl, IThemeableView
 
         public string HeroText => _hero.Text;
 
+        public bool IsCriticalAlertActive => _criticalAlertActive;
+
         public void TriggerClick() => _onClick();
 
         public void SetValue(string text, bool showCriticalAlert = false)
         {
             _hero.Text = text;
+            _criticalAlertActive = showCriticalAlert;
             if (_alertPill is not null)
             {
                 _alertPill.Visible = showCriticalAlert;
