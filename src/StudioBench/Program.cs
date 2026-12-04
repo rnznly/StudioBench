@@ -5,6 +5,7 @@ using StudioBench.Contracts;
 using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Services;
+using StudioBench.UI;
 
 namespace StudioBench;
 
@@ -42,6 +43,10 @@ internal static class Program
             return;
         }
 
+        IAppBootstrapService bootstrapService = new AppBootstrapService(
+            eventBus: eventBus,
+            isP2BBackendWired: true);
+
         var studioProfileRepo = new StudioProfileRepository(connectionFactory);
         var clientRepo = new ClientRepository(connectionFactory, dateProvider);
         var dashboardRepo = new DashboardRepository(connectionFactory, dateProvider);
@@ -50,12 +55,18 @@ internal static class Program
         IClientService clientService = new ClientService(clientRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
 
-        // Composed in P2B and bound to WinForms views in P2C; Phase 3 hook invokes IInvoiceService.RefreshOverdueStatuses() here.
-        _ = studioService;
-        _ = clientService;
-        _ = dashboardService;
+        // Phase 3 hook invokes IInvoiceService.RefreshOverdueStatuses() here before opening the shell.
+        using var themeManager = new ThemeManager(logger: logger);
+        using var mainShell = new Forms.MainShellForm(
+            studioService,
+            clientService,
+            dashboardService,
+            bootstrapService,
+            eventBus,
+            logger,
+            themeManager);
 
-        Application.Run(new Forms.MainShellForm());
+        Application.Run(mainShell);
     }
 
     private static void OnThreadException(object sender, ThreadExceptionEventArgs e)

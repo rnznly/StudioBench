@@ -1,0 +1,663 @@
+using System.Drawing;
+using System.Windows.Forms;
+using StudioBench.Contracts;
+using StudioBench.Models;
+using StudioBench.UI;
+
+namespace StudioBench.Forms.Views;
+
+/// <summary>
+/// Stage 1 Studio Settings view constrained to <c>42rem</c> (<c>672px</c>) reading width
+/// covering studio profile, logo asset import/clear, dual theme selector, and <c>.db</c>-only backup.
+/// </summary>
+public sealed class SettingsView : UserControl, IThemeableView
+{
+    private readonly IStudioService _studioService;
+    private readonly IAppBootstrapService _bootstrapService;
+    private readonly IEventBus _eventBus;
+    private readonly ThemeManager _themeManager;
+    private readonly IAppLogger _logger;
+    private readonly string _assetsDirectory;
+    private readonly IDisposable _subscription;
+    private readonly MonochromeErrorProvider _errorProvider = new();
+
+    private readonly Panel _measureColumn = new();
+    private readonly Label _titleLabel = new();
+
+    private readonly Label _profileSectionLabel = new();
+    private readonly Panel _profileRule = new();
+    private readonly Panel _logoRow = new();
+    private readonly Panel _logoPreviewBox = new();
+    private readonly MonochromeButton _chooseLogoBtn = new() { Text = "choose logo →", Kind = MonochromeButtonKind.InlineLink };
+    private readonly MonochromeButton _clearLogoBtn = new() { Text = "clear logo", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _logoPathLabel = new();
+
+    private readonly MonochromeInputField _studioNameField = new() { FieldLabel = "Studio Name *", PlaceholderText = "My Creative Studio", MaxInputLength = 100 };
+    private readonly MonochromeInputField _ownerNameField = new() { FieldLabel = "Owner Name *", PlaceholderText = "e.g. Carla Mendoza", MaxInputLength = 100 };
+    private readonly MonochromeInputField _emailField = new() { FieldLabel = "Email", PlaceholderText = "studio@example.com", MaxInputLength = 150 };
+    private readonly MonochromeInputField _phoneField = new() { FieldLabel = "Phone", PlaceholderText = "+63 917 555 0100", MaxInputLength = 30 };
+    private readonly MonochromeInputField _currencyField = new() { FieldLabel = "Currency Symbol *", PlaceholderText = "₱", MaxInputLength = 5 };
+    private readonly MonochromeInputField _paymentNotesField = new() { FieldLabel = "Default Payment Instructions", PlaceholderText = "Bank / GCash / Maya details printed on invoices", IsMultiline = true, MaxInputLength = 500 };
+
+    private readonly Label _statusBannerLabel = new();
+    private readonly MonochromeButton _saveSettingsButton = new() { Text = "save settings", Kind = MonochromeButtonKind.Primary };
+
+    private readonly Label _appearanceSectionLabel = new();
+    private readonly Panel _appearanceRule = new();
+    private readonly FlowLayoutPanel _themeButtonsRow = new();
+    private readonly MonochromeButton _themeSystemBtn = new() { Text = "SYSTEM", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _themeLightBtn = new() { Text = "LIGHT", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _themeDarkBtn = new() { Text = "DARK", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _highContrastNoteLabel = new();
+
+    private readonly Label _dbSectionLabel = new();
+    private readonly Panel _dbRule = new();
+    private readonly Label _dbPathLabel = new();
+    private readonly Label _dbScopeNoteLabel = new();
+    private readonly MonochromeButton _backupDbBtn = new() { Text = "backup database ↗", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _restoreDeferredLabel = new();
+    private readonly Label _backupResultLabel = new();
+
+    private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
+    private TypographyRegistry? _typography;
+    private StudioProfile _loadedBaseline = new();
+    private string? _stagedLogoPath;
+    private Image? _logoImage;
+    private bool _loadingProfile;
+
+    public SettingsView(
+        IStudioService studioService,
+        IAppBootstrapService bootstrapService,
+        IEventBus eventBus,
+        ThemeManager themeManager,
+        IAppLogger logger,
+        string? assetsDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(studioService);
+        ArgumentNullException.ThrowIfNull(bootstrapService);
+        ArgumentNullException.ThrowIfNull(eventBus);
+        ArgumentNullException.ThrowIfNull(themeManager);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _studioService = studioService;
+        _bootstrapService = bootstrapService;
+        _eventBus = eventBus;
+        _themeManager = themeManager;
+        _logger = logger;
+        _assetsDirectory = string.IsNullOrWhiteSpace(assetsDirectory)
+            ? LogoAssetHelper.GetDefaultAssetsDirectory()
+            : Path.GetFullPath(assetsDirectory);
+
+        DoubleBuffered = true;
+        AutoScroll = true;
+        Dock = DockStyle.Fill;
+        Padding = new Padding(24, 16, 24, 32);
+
+        _errorProvider.Inner.ContainerControl = this;
+
+        _measureColumn.Location = new Point(24, 16);
+        _measureColumn.Width = 672;
+        _measureColumn.AutoSize = true;
+
+        _titleLabel.Dock = DockStyle.Top;
+        _titleLabel.Height = 52;
+        _titleLabel.TextAlign = ContentAlignment.BottomLeft;
+
+        _profileSectionLabel.Dock = DockStyle.Top;
+        _profileSectionLabel.Height = 32;
+        _profileSectionLabel.TextAlign = ContentAlignment.BottomLeft;
+        _profileRule.Dock = DockStyle.Top;
+        _profileRule.Height = 1;
+
+        _logoRow.Dock = DockStyle.Top;
+        _logoRow.Height = 84;
+        _logoRow.Padding = new Padding(0, 12, 0, 8);
+
+        _logoPreviewBox.Size = new Size(60, 60);
+        _logoPreviewBox.Location = new Point(0, 12);
+        _logoPreviewBox.Paint += OnLogoPreviewPaint;
+
+        _chooseLogoBtn.Size = new Size(124, 30);
+        _chooseLogoBtn.Location = new Point(76, 14);
+        _chooseLogoBtn.Click += (_, _) => BrowseAndImportLogo();
+
+        _clearLogoBtn.Size = new Size(96, 30);
+        _clearLogoBtn.Location = new Point(208, 14);
+        _clearLogoBtn.Click += (_, _) => ClearLogo();
+
+        _logoPathLabel.Location = new Point(76, 48);
+        _logoPathLabel.Size = new Size(580, 20);
+        _logoPathLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _logoPathLabel.AutoEllipsis = true;
+
+        _logoRow.Controls.Add(_logoPreviewBox);
+        _logoRow.Controls.Add(_chooseLogoBtn);
+        _logoRow.Controls.Add(_clearLogoBtn);
+        _logoRow.Controls.Add(_logoPathLabel);
+
+        var profileFields = new MonochromeInputField[]
+        {
+            _studioNameField,
+            _ownerNameField,
+            _emailField,
+            _phoneField,
+            _currencyField,
+            _paymentNotesField
+        };
+        foreach (var field in profileFields)
+        {
+            field.Dock = DockStyle.Top;
+            field.AttachErrorProvider(_errorProvider);
+            field.InputTextChanged += (_, _) =>
+            {
+                if (!_loadingProfile)
+                {
+                    field.ClearError();
+                    _statusBannerLabel.Visible = false;
+                }
+            };
+        }
+
+        _statusBannerLabel.Dock = DockStyle.Top;
+        _statusBannerLabel.Height = 30;
+        _statusBannerLabel.Visible = false;
+        _statusBannerLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _statusBannerLabel.Padding = new Padding(8, 0, 8, 0);
+
+        var saveBar = new Panel { Dock = DockStyle.Top, Height = 52, Padding = new Padding(0, 8, 0, 8) };
+        _saveSettingsButton.Size = new Size(148, 36);
+        _saveSettingsButton.Location = new Point(0, 8);
+        _saveSettingsButton.Click += (_, _) => TrySaveChanges();
+        saveBar.Controls.Add(_saveSettingsButton);
+
+        var appearanceSpacer = new Panel { Dock = DockStyle.Top, Height = 24 };
+        _appearanceSectionLabel.Dock = DockStyle.Top;
+        _appearanceSectionLabel.Height = 28;
+        _appearanceSectionLabel.TextAlign = ContentAlignment.BottomLeft;
+        _appearanceRule.Dock = DockStyle.Top;
+        _appearanceRule.Height = 1;
+
+        _themeButtonsRow.Dock = DockStyle.Top;
+        _themeButtonsRow.Height = 48;
+        _themeButtonsRow.Padding = new Padding(0, 10, 0, 4);
+        _themeSystemBtn.Size = new Size(92, 32);
+        _themeLightBtn.Size = new Size(92, 32);
+        _themeDarkBtn.Size = new Size(92, 32);
+        _themeSystemBtn.Click += (_, _) => _themeManager.SetMode(ThemeMode.System);
+        _themeLightBtn.Click += (_, _) => _themeManager.SetMode(ThemeMode.Light);
+        _themeDarkBtn.Click += (_, _) => _themeManager.SetMode(ThemeMode.Dark);
+        _themeButtonsRow.Controls.Add(_themeSystemBtn);
+        _themeButtonsRow.Controls.Add(_themeLightBtn);
+        _themeButtonsRow.Controls.Add(_themeDarkBtn);
+
+        _highContrastNoteLabel.Dock = DockStyle.Top;
+        _highContrastNoteLabel.Height = 22;
+        _highContrastNoteLabel.Visible = false;
+        _highContrastNoteLabel.Text = "Windows High Contrast is active — OS SystemColors override applied.";
+
+        var dbSpacer = new Panel { Dock = DockStyle.Top, Height = 24 };
+        _dbSectionLabel.Dock = DockStyle.Top;
+        _dbSectionLabel.Height = 28;
+        _dbSectionLabel.TextAlign = ContentAlignment.BottomLeft;
+        _dbRule.Dock = DockStyle.Top;
+        _dbRule.Height = 1;
+
+        var dbPanel = new Panel { Dock = DockStyle.Top, Height = 136, Padding = new Padding(0, 10, 0, 8) };
+        _dbPathLabel.Location = new Point(0, 10);
+        _dbPathLabel.Size = new Size(650, 20);
+        _dbPathLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _dbPathLabel.AutoEllipsis = true;
+
+        _dbScopeNoteLabel.Location = new Point(0, 32);
+        _dbScopeNoteLabel.Size = new Size(650, 34);
+        _dbScopeNoteLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _dbScopeNoteLabel.Text = "Note: .db database backups export SQLite records only and do not bundle ui-prefs.json or external logo asset files.";
+
+        _backupDbBtn.Size = new Size(176, 34);
+        _backupDbBtn.Location = new Point(0, 72);
+        _backupDbBtn.Click += (_, _) => PromptAndExportBackup();
+
+        _restoreDeferredLabel.Location = new Point(190, 79);
+        _restoreDeferredLabel.AutoSize = true;
+        _restoreDeferredLabel.Text = "Restore Database opens in Phase 3 (Stage 2).";
+
+        _backupResultLabel.Location = new Point(0, 112);
+        _backupResultLabel.Size = new Size(650, 22);
+        _backupResultLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _backupResultLabel.AutoEllipsis = true;
+        _backupResultLabel.Visible = false;
+
+        dbPanel.Controls.Add(_dbPathLabel);
+        dbPanel.Controls.Add(_dbScopeNoteLabel);
+        dbPanel.Controls.Add(_backupDbBtn);
+        dbPanel.Controls.Add(_restoreDeferredLabel);
+        dbPanel.Controls.Add(_backupResultLabel);
+
+        // Reverse visual order for Dock = Top.
+        _measureColumn.Controls.Add(dbPanel);
+        _measureColumn.Controls.Add(_dbRule);
+        _measureColumn.Controls.Add(_dbSectionLabel);
+        _measureColumn.Controls.Add(dbSpacer);
+        _measureColumn.Controls.Add(_highContrastNoteLabel);
+        _measureColumn.Controls.Add(_themeButtonsRow);
+        _measureColumn.Controls.Add(_appearanceRule);
+        _measureColumn.Controls.Add(_appearanceSectionLabel);
+        _measureColumn.Controls.Add(appearanceSpacer);
+        _measureColumn.Controls.Add(saveBar);
+        _measureColumn.Controls.Add(_statusBannerLabel);
+        _measureColumn.Controls.Add(_paymentNotesField);
+        _measureColumn.Controls.Add(_currencyField);
+        _measureColumn.Controls.Add(_phoneField);
+        _measureColumn.Controls.Add(_emailField);
+        _measureColumn.Controls.Add(_ownerNameField);
+        _measureColumn.Controls.Add(_studioNameField);
+        _measureColumn.Controls.Add(_logoRow);
+        _measureColumn.Controls.Add(_profileRule);
+        _measureColumn.Controls.Add(_profileSectionLabel);
+        _measureColumn.Controls.Add(_titleLabel);
+
+        Controls.Add(_measureColumn);
+
+        SizeChanged += (_, _) =>
+        {
+            var available = Math.Max(300, ClientSize.Width - 48);
+            _measureColumn.Width = Math.Min(672, available);
+        };
+
+        _subscription = _eventBus.Subscribe(DomainEventTypes.StudioProfileUpdated, OnProfileUpdatedEvent);
+        LoadFromBackend();
+    }
+
+    public bool HasUnsavedChanges =>
+        !string.Equals(_studioNameField.Value, _loadedBaseline.StudioName, StringComparison.Ordinal)
+        || !string.Equals(_ownerNameField.Value, _loadedBaseline.OwnerName, StringComparison.Ordinal)
+        || !string.Equals(_emailField.Value, _loadedBaseline.Email ?? string.Empty, StringComparison.Ordinal)
+        || !string.Equals(_phoneField.Value, _loadedBaseline.Phone ?? string.Empty, StringComparison.Ordinal)
+        || !string.Equals(_currencyField.Value, _loadedBaseline.CurrencySymbol, StringComparison.Ordinal)
+        || !string.Equals(_paymentNotesField.Value, _loadedBaseline.PaymentInstructions ?? string.Empty, StringComparison.Ordinal)
+        || !string.Equals(_stagedLogoPath, _loadedBaseline.LogoPath, StringComparison.Ordinal);
+
+    internal int MeasureWidth => _measureColumn.Width;
+
+    internal string? StagedLogoPath => _stagedLogoPath;
+
+    internal bool HasLoadedLogoBitmap => _logoImage is not null;
+
+    internal string StatusBannerText => _statusBannerLabel.Text;
+
+    internal string? CurrencyErrorMessage => _currencyField.ErrorMessage;
+
+    internal void SetProfileInputsForTest(
+        string studioName,
+        string ownerName,
+        string currencySymbol = "₱",
+        string? email = null,
+        string? phone = null,
+        string? paymentInstructions = null)
+    {
+        _studioNameField.Value = studioName;
+        _ownerNameField.Value = ownerName;
+        _currencyField.Value = currencySymbol;
+        _emailField.Value = email ?? string.Empty;
+        _phoneField.Value = phone ?? string.Empty;
+        _paymentNotesField.Value = paymentInstructions ?? string.Empty;
+    }
+
+    internal string? ImportLogoFile(string sourcePath)
+    {
+        var copied = LogoAssetHelper.CopyLogoIntoWorkspaceAssets(sourcePath, _assetsDirectory, _logger);
+        if (copied is null)
+        {
+            ShowBanner("Unable to load or import the selected PNG/JPG image file.");
+            return null;
+        }
+
+        _stagedLogoPath = copied;
+        ReloadLogoPreview();
+        return copied;
+    }
+
+    public void ClearLogo()
+    {
+        _stagedLogoPath = null;
+        ReloadLogoPreview();
+    }
+
+    internal ServiceResult<ExportResult> ExecuteBackupForTest(string destinationPath) =>
+        ApplyBackupResult(_studioService.ExportBackup(destinationPath));
+
+    public void LoadFromBackend()
+    {
+        var runtimeInfo = _bootstrapService.GetRuntimeInfo();
+        if (runtimeInfo.IsSuccess && runtimeInfo.Data is not null)
+        {
+            _dbPathLabel.Text = $"DB PATH: {runtimeInfo.Data.DatabasePath}";
+        }
+
+        var result = _studioService.GetProfile();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            ShowBanner(result.Error?.Message ?? "Unable to load studio profile.");
+            return;
+        }
+
+        PopulateFromProfile(result.Data);
+    }
+
+    public bool TrySaveChanges()
+    {
+        ClearErrors();
+
+        var request = new UpdateStudioProfileRequest
+        {
+            StudioName = _studioNameField.Value,
+            OwnerName = _ownerNameField.Value,
+            Email = _emailField.Value,
+            Phone = _phoneField.Value,
+            LogoPath = _stagedLogoPath,
+            PaymentInstructions = _paymentNotesField.Value,
+            CurrencySymbol = _currencyField.Value
+        };
+
+        var result = _studioService.UpdateProfile(request);
+        if (result.IsSuccess && result.Data is not null)
+        {
+            PopulateFromProfile(result.Data);
+            ShowBanner("Settings saved.", isError: false);
+            return true;
+        }
+
+        ApplyErrorResponse(result.Error);
+        return false;
+    }
+
+    public void DiscardChanges()
+    {
+        ClearErrors();
+        PopulateFromProfile(_loadedBaseline);
+    }
+
+    public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
+    {
+        _palette = palette;
+        _typography = typography;
+        BackColor = palette.Background;
+        _measureColumn.BackColor = palette.Background;
+        _errorProvider.ApplyTheme(palette);
+
+        _titleLabel.Font = typography.PageTitle;
+        _titleLabel.ForeColor = palette.Ink;
+        _titleLabel.BackColor = palette.Background;
+        _titleLabel.Text = typography.FormatDisplayText("settings");
+
+        _profileSectionLabel.Font = typography.SectionHeader;
+        _profileSectionLabel.ForeColor = palette.TextMuted;
+        _profileSectionLabel.Text = typography.FormatDisplayText("01 — studio profile");
+        _profileRule.BackColor = palette.Gray200;
+
+        _logoRow.BackColor = palette.Background;
+        _logoPreviewBox.BackColor = palette.Background;
+        _chooseLogoBtn.ApplyTheme(palette, typography);
+        _clearLogoBtn.ApplyTheme(palette, typography);
+        _logoPathLabel.Font = typography.MicroLabel;
+        _logoPathLabel.ForeColor = palette.TextMuted;
+
+        _studioNameField.ApplyTheme(palette, typography);
+        _ownerNameField.ApplyTheme(palette, typography);
+        _emailField.ApplyTheme(palette, typography);
+        _phoneField.ApplyTheme(palette, typography);
+        _currencyField.ApplyTheme(palette, typography);
+        _paymentNotesField.ApplyTheme(palette, typography);
+
+        _statusBannerLabel.Font = typography.MicroLabel;
+        _statusBannerLabel.ForeColor = palette.Ink;
+        _statusBannerLabel.BackColor = palette.Gray50;
+        _saveSettingsButton.ApplyTheme(palette, typography);
+
+        _appearanceSectionLabel.Font = typography.SectionHeader;
+        _appearanceSectionLabel.ForeColor = palette.TextMuted;
+        _appearanceSectionLabel.Text = typography.FormatDisplayText("02 — appearance");
+        _appearanceRule.BackColor = palette.Gray200;
+        _themeButtonsRow.BackColor = palette.Background;
+        ApplyThemeModeSelection(_themeManager.CurrentMode, palette, typography);
+
+        _highContrastNoteLabel.Font = typography.MicroLabel;
+        _highContrastNoteLabel.ForeColor = palette.Ink;
+        _highContrastNoteLabel.Visible = palette.IsHighContrast;
+
+        _dbSectionLabel.Font = typography.SectionHeader;
+        _dbSectionLabel.ForeColor = palette.TextMuted;
+        _dbSectionLabel.Text = typography.FormatDisplayText("03 — local database");
+        _dbRule.BackColor = palette.Gray200;
+        _dbPathLabel.Font = typography.InputMono;
+        _dbPathLabel.ForeColor = palette.Ink;
+        _dbScopeNoteLabel.Font = typography.SmallUI;
+        _dbScopeNoteLabel.ForeColor = palette.Gray500;
+        _backupDbBtn.ApplyTheme(palette, typography);
+        _restoreDeferredLabel.Font = typography.MicroLabel;
+        _restoreDeferredLabel.ForeColor = palette.TextMuted;
+        _backupResultLabel.Font = typography.MicroLabel;
+        _backupResultLabel.ForeColor = palette.Ink;
+
+        _logoPreviewBox.Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _subscription.Dispose();
+            _errorProvider.Dispose();
+            _logoImage?.Dispose();
+            _logoImage = null;
+        }
+        base.Dispose(disposing);
+    }
+
+    private void ApplyThemeModeSelection(ThemeMode mode, CodeAnastasyaPalette palette, TypographyRegistry typography)
+    {
+        _themeSystemBtn.Kind = mode == ThemeMode.System ? MonochromeButtonKind.Primary : MonochromeButtonKind.Secondary;
+        _themeLightBtn.Kind = mode == ThemeMode.Light ? MonochromeButtonKind.Primary : MonochromeButtonKind.Secondary;
+        _themeDarkBtn.Kind = mode == ThemeMode.Dark ? MonochromeButtonKind.Primary : MonochromeButtonKind.Secondary;
+
+        _themeSystemBtn.ApplyTheme(palette, typography);
+        _themeLightBtn.ApplyTheme(palette, typography);
+        _themeDarkBtn.ApplyTheme(palette, typography);
+    }
+
+    private void PopulateFromProfile(StudioProfile profile)
+    {
+        _loadingProfile = true;
+        try
+        {
+            _loadedBaseline = profile;
+            _studioNameField.Value = profile.StudioName;
+            _ownerNameField.Value = profile.OwnerName;
+            _emailField.Value = profile.Email ?? string.Empty;
+            _phoneField.Value = profile.Phone ?? string.Empty;
+            _currencyField.Value = profile.CurrencySymbol;
+            _paymentNotesField.Value = profile.PaymentInstructions ?? string.Empty;
+            _stagedLogoPath = profile.LogoPath;
+            ReloadLogoPreview();
+        }
+        finally
+        {
+            _loadingProfile = false;
+        }
+    }
+
+    private void ReloadLogoPreview()
+    {
+        var previous = _logoImage;
+        _logoImage = LogoAssetHelper.TryLoadNonLockingBitmap(_stagedLogoPath, _logger);
+        previous?.Dispose();
+
+        _logoPathLabel.Text = string.IsNullOrWhiteSpace(_stagedLogoPath)
+            ? "NO LOGO SELECTED (MONOGRAM FALLBACK)"
+            : _logoImage is not null
+                ? _stagedLogoPath
+                : $"MISSING/UNREADABLE FILE (MONOGRAM FALLBACK): {Path.GetFileName(_stagedLogoPath)}";
+
+        _logoPreviewBox.Invalidate();
+    }
+
+    private void OnLogoPreviewPaint(object? sender, PaintEventArgs e)
+    {
+        if (_typography is null)
+        {
+            return;
+        }
+
+        LogoAssetHelper.PaintLogoOrMonogram(
+            e.Graphics,
+            _logoPreviewBox.ClientRectangle,
+            _logoImage,
+            _studioNameField.Value,
+            _palette,
+            _typography);
+    }
+
+    private void BrowseAndImportLogo()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Choose Studio Logo",
+            Filter = "PNG or JPEG images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+        {
+            _ = ImportLogoFile(dialog.FileName);
+        }
+    }
+
+    private void PromptAndExportBackup()
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Backup StudioBench Database",
+            Filter = "SQLite database (*.db;*.sqlite)|*.db;*.sqlite",
+            DefaultExt = "db",
+            FileName = $"StudioBench-Backup-{DateTime.Now:yyyyMMdd}.db",
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+        {
+            _ = ApplyBackupResult(_studioService.ExportBackup(dialog.FileName));
+        }
+    }
+
+    private ServiceResult<ExportResult> ApplyBackupResult(ServiceResult<ExportResult> result)
+    {
+        if (result.IsSuccess && result.Data is not null)
+        {
+            _backupResultLabel.Text = $"BACKUP WRITTEN: {result.Data.OutputPath} ({result.Data.BytesWritten:N0} BYTES)";
+            _backupResultLabel.Visible = true;
+            return result;
+        }
+
+        var message = result.Error?.FieldErrors?.FirstOrDefault()?.Message
+                      ?? result.Error?.Message
+                      ?? "Database backup failed.";
+        _backupResultLabel.Text = $"! {message.ToUpperInvariant()}";
+        _backupResultLabel.Visible = true;
+        return result;
+    }
+
+    private void ClearErrors()
+    {
+        _errorProvider.Clear();
+        _statusBannerLabel.Visible = false;
+        _studioNameField.ClearError();
+        _ownerNameField.ClearError();
+        _emailField.ClearError();
+        _phoneField.ClearError();
+        _currencyField.ClearError();
+        _paymentNotesField.ClearError();
+    }
+
+    private void ApplyErrorResponse(ErrorResponse? error)
+    {
+        if (error is null)
+        {
+            return;
+        }
+
+        if (string.Equals(error.ErrorCode, ErrorCodes.InvalidStateTransition, StringComparison.Ordinal))
+        {
+            _currencyField.SetError(error.Message);
+            ShowBanner(error.Message, isError: true);
+            return;
+        }
+
+        if (error.FieldErrors is not null)
+        {
+            foreach (var fieldError in error.FieldErrors)
+            {
+                switch (fieldError.Field)
+                {
+                    case "studioName":
+                        _studioNameField.SetError(fieldError.Message);
+                        break;
+                    case "ownerName":
+                        _ownerNameField.SetError(fieldError.Message);
+                        break;
+                    case "email":
+                        _emailField.SetError(fieldError.Message);
+                        break;
+                    case "phone":
+                        _phoneField.SetError(fieldError.Message);
+                        break;
+                    case "currencySymbol":
+                        _currencyField.SetError(fieldError.Message);
+                        break;
+                    case "paymentInstructions":
+                        _paymentNotesField.SetError(fieldError.Message);
+                        break;
+                    case "logoPath":
+                        ShowBanner(fieldError.Message, isError: true);
+                        break;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(error.Message))
+        {
+            ShowBanner(error.Message, isError: true);
+        }
+    }
+
+    private void ShowBanner(string message, bool isError = true)
+    {
+        _statusBannerLabel.Text = isError ? $"! {message.ToUpperInvariant()}" : message.ToUpperInvariant();
+        _statusBannerLabel.Visible = true;
+    }
+
+    private void OnProfileUpdatedEvent(DomainEventEnvelope _)
+    {
+        if (IsDisposed || HasUnsavedChanges)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke(LoadFromBackend);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
+
+        LoadFromBackend();
+    }
+}

@@ -1,33 +1,632 @@
 using System.Drawing;
 using System.Windows.Forms;
+using StudioBench.Contracts;
+using StudioBench.Forms.Modals;
+using StudioBench.Forms.Views;
+using StudioBench.Models;
+using StudioBench.Services;
+using StudioBench.UI;
 
 namespace StudioBench.Forms;
 
+/// <summary>
+/// StudioBench host window implementing <c>CodeAnastasyaMinimal.md</c> responsive sidebar,
+/// dual-theme / High Contrast live sync, <c>Ctrl+1..5</c> navigation, and dirty-form protection.
+/// </summary>
 public sealed class MainShellForm : Form
 {
+    public const int ExpandedSidebarWidth = 224;
+    public const int CompactSidebarWidth = 60;
+    public const int CompactBreakpointWidth = 1024;
+
+    private readonly IStudioService _studioService;
+    private readonly IClientService _clientService;
+    private readonly IDashboardService _dashboardService;
+    private readonly IAppBootstrapService _bootstrapService;
+    private readonly IEventBus _eventBus;
+    private readonly IAppLogger _logger;
+    private readonly ThemeManager _themeManager;
+    private readonly bool _ownsThemeManager;
+    private readonly Func<DialogResult>? _dirtyPromptOverride;
+
+    private readonly Panel _sidebarPanel = new();
+    private readonly Panel _identityHeader = new();
+    private readonly Panel _studioLogoBox = new();
+    private readonly Label _studioNameLabel = new();
+    private readonly Label _workspaceTagLabel = new();
+    private readonly MonochromeButton _sidebarToggleBtn = new() { Kind = MonochromeButtonKind.InlineLink, Text = "⇆" };
+
+    private readonly Label _groupWorkspaceLabel = new();
+    private readonly Panel _navDividerRule = new();
+    private readonly Label _groupStudioLabel = new();
+
+    private readonly NavItemButton _navDashboard;
+    private readonly NavItemButton _navClients;
+    private readonly NavItemButton _navProjects;
+    private readonly NavItemButton _navInvoices;
+    private readonly NavItemButton _navSettings;
+
+    private readonly Panel _sidebarFooter = new();
+    private readonly MonochromeButton _themeCycleBtn = new() { Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _offlineStatusLabel = new();
+
+    private readonly Panel _contentHost = new();
+    private readonly ToolTip _toolTip = new();
+
+    private readonly DashboardView _dashboardView;
+    private readonly ClientsView _clientsView;
+    private readonly Phase3PlaceholderView _projectsView;
+    private readonly Phase3PlaceholderView _invoicesView;
+    private readonly SettingsView _settingsView;
+
+    private readonly Dictionary<string, (UserControl View, NavItemButton Nav)> _routes;
+    private readonly IDisposable _profileSubscription;
+
+    private string _activeViewKey = "dashboard";
+    private bool? _manualCompactOverride;
+    private bool _isCompact;
+    private Image? _studioLogoImage;
+    private string _studioDisplayName = "my creative studio";
+
     public MainShellForm()
+        : this(
+            new FallbackStudioService(),
+            new FallbackClientService(),
+            new FallbackDashboardService(),
+            new AppBootstrapService(),
+            new InMemoryEventBus(new FallbackLogger()),
+            new FallbackLogger(),
+            themeManager: null,
+            assetsDirectory: null,
+            dirtyPromptOverride: null)
     {
+    }
+
+    public MainShellForm(
+        IStudioService studioService,
+        IClientService clientService,
+        IDashboardService dashboardService,
+        IAppBootstrapService bootstrapService,
+        IEventBus eventBus,
+        IAppLogger logger,
+        ThemeManager? themeManager = null,
+        string? assetsDirectory = null,
+        Func<DialogResult>? dirtyPromptOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(studioService);
+        ArgumentNullException.ThrowIfNull(clientService);
+        ArgumentNullException.ThrowIfNull(dashboardService);
+        ArgumentNullException.ThrowIfNull(bootstrapService);
+        ArgumentNullException.ThrowIfNull(eventBus);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _studioService = studioService;
+        _clientService = clientService;
+        _dashboardService = dashboardService;
+        _bootstrapService = bootstrapService;
+        _eventBus = eventBus;
+        _logger = logger;
+        _ownsThemeManager = themeManager is null;
+        _themeManager = themeManager ?? new ThemeManager(logger: logger, hookSystemEvents: false);
+        _dirtyPromptOverride = dirtyPromptOverride;
+
         Text = "StudioBench";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(800, 440);
         AutoScroll = true;
+        DoubleBuffered = true;
+        KeyPreview = true;
         ClientSize = new Size(1280, 720);
 
-        var placeholderLabel = new Label
+        _sidebarPanel.Dock = DockStyle.Left;
+        _sidebarPanel.Width = ExpandedSidebarWidth;
+        _sidebarPanel.Paint += OnSidebarPaint;
+
+        _identityHeader.Dock = DockStyle.Top;
+        _identityHeader.Height = 84;
+        _identityHeader.Padding = new Padding(16, 16, 12, 12);
+
+        _studioLogoBox.Size = new Size(36, 36);
+        _studioLogoBox.Location = new Point(16, 18);
+        _studioLogoBox.Paint += OnStudioLogoPaint;
+
+        _studioNameLabel.Location = new Point(60, 18);
+        _studioNameLabel.Size = new Size(126, 20);
+        _studioNameLabel.AutoEllipsis = true;
+        _studioNameLabel.Text = _studioDisplayName;
+
+        _workspaceTagLabel.Location = new Point(60, 40);
+        _workspaceTagLabel.Size = new Size(126, 16);
+        _workspaceTagLabel.Text = "STUDIO WORKSPACE";
+
+        _sidebarToggleBtn.Size = new Size(26, 26);
+        _sidebarToggleBtn.Location = new Point(190, 22);
+        _sidebarToggleBtn.AccessibleName = "Toggle compact sidebar";
+        _sidebarToggleBtn.Click += (_, _) =>
         {
-            Text = "StudioBench — Phase 2 Slice A (Solution Scaffold)",
-            AutoSize = true,
-            Location = new Point(24, 24)
+            _manualCompactOverride = !_isCompact;
+            UpdateResponsiveSidebarLayout();
+        };
+        _toolTip.SetToolTip(_sidebarToggleBtn, "Expand or collapse sidebar");
+
+        _identityHeader.Controls.Add(_studioLogoBox);
+        _identityHeader.Controls.Add(_studioNameLabel);
+        _identityHeader.Controls.Add(_workspaceTagLabel);
+        _identityHeader.Controls.Add(_sidebarToggleBtn);
+
+        _groupWorkspaceLabel.Dock = DockStyle.Top;
+        _groupWorkspaceLabel.Height = 26;
+        _groupWorkspaceLabel.Padding = new Padding(18, 8, 8, 0);
+        _groupWorkspaceLabel.Text = "01 — WORKSPACE";
+
+        _navDashboard = CreateNavItem("dashboard", "DS", "Dashboard (Ctrl+1)", () => TryNavigateTo("dashboard"));
+        _navClients = CreateNavItem("clients", "CL", "Clients (Ctrl+2)", () => TryNavigateTo("clients"));
+        _navProjects = CreateNavItem("projects", "PR", "Projects (Ctrl+3)", () => TryNavigateTo("projects"));
+        _navInvoices = CreateNavItem("invoices", "IN", "Invoices (Ctrl+4)", () => TryNavigateTo("invoices"));
+
+        _navDividerRule.Dock = DockStyle.Top;
+        _navDividerRule.Height = 13;
+        _navDividerRule.Padding = new Padding(16, 6, 16, 6);
+        _navDividerRule.Paint += OnDividerRulePaint;
+
+        _groupStudioLabel.Dock = DockStyle.Top;
+        _groupStudioLabel.Height = 26;
+        _groupStudioLabel.Padding = new Padding(18, 6, 8, 0);
+        _groupStudioLabel.Text = "02 — STUDIO";
+
+        _navSettings = CreateNavItem("settings", "ST", "Studio Settings (Ctrl+5)", () => TryNavigateTo("settings"));
+
+        _sidebarFooter.Dock = DockStyle.Bottom;
+        _sidebarFooter.Height = 82;
+        _sidebarFooter.Padding = new Padding(16, 8, 16, 12);
+
+        _themeCycleBtn.Location = new Point(16, 8);
+        _themeCycleBtn.Size = new Size(192, 32);
+        _themeCycleBtn.Click += (_, _) => _themeManager.CycleMode();
+        _toolTip.SetToolTip(_themeCycleBtn, "Cycle theme mode (System / Light / Dark)");
+
+        _offlineStatusLabel.Location = new Point(16, 48);
+        _offlineStatusLabel.Size = new Size(192, 18);
+        _offlineStatusLabel.Text = "● OFFLINE LOCAL DB";
+
+        _sidebarFooter.Controls.Add(_themeCycleBtn);
+        _sidebarFooter.Controls.Add(_offlineStatusLabel);
+
+        // Add Dock = Top items in reverse visual order.
+        _sidebarPanel.Controls.Add(_sidebarFooter);
+        _sidebarPanel.Controls.Add(_navSettings);
+        _sidebarPanel.Controls.Add(_groupStudioLabel);
+        _sidebarPanel.Controls.Add(_navDividerRule);
+        _sidebarPanel.Controls.Add(_navInvoices);
+        _sidebarPanel.Controls.Add(_navProjects);
+        _sidebarPanel.Controls.Add(_navClients);
+        _sidebarPanel.Controls.Add(_navDashboard);
+        _sidebarPanel.Controls.Add(_groupWorkspaceLabel);
+        _sidebarPanel.Controls.Add(_identityHeader);
+
+        _contentHost.Dock = DockStyle.Fill;
+        _contentHost.AutoScroll = true;
+
+        _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus);
+        _clientsView = new ClientsView(_clientService, _eventBus);
+        _projectsView = new Phase3PlaceholderView(
+            "projects",
+            "01 — active work",
+            "Projects, deliverables checklists, and revision tracking are implemented in Phase 3 against frozen Stage 1 contracts.");
+        _invoicesView = new Phase3PlaceholderView(
+            "invoices",
+            "01 — ledger",
+            "Invoice line-item builders, draft editing, partial/full payments, overdue sync, and QuestPDF A4 exports are implemented in Phase 3.");
+        _settingsView = new SettingsView(_studioService, _bootstrapService, _eventBus, _themeManager, _logger, assetsDirectory);
+
+        _dashboardView.DrillDownRequested += (_, target) => TryNavigateTo(target.ViewKey, target.Preset);
+        _dashboardView.QuickAddClientRequested += (_, _) =>
+        {
+            if (TryNavigateTo("clients"))
+            {
+                _clientsView.OpenNewClientModal();
+            }
         };
 
-        Controls.Add(placeholderLabel);
+        _routes = new Dictionary<string, (UserControl, NavItemButton)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["dashboard"] = (_dashboardView, _navDashboard),
+            ["clients"] = (_clientsView, _navClients),
+            ["projects"] = (_projectsView, _navProjects),
+            ["invoices"] = (_invoicesView, _navInvoices),
+            ["settings"] = (_settingsView, _navSettings)
+        };
+
+        foreach (var entry in _routes.Values)
+        {
+            entry.View.Visible = false;
+            _contentHost.Controls.Add(entry.View);
+        }
+
+        Controls.Add(_contentHost);
+        Controls.Add(_sidebarPanel);
+
+        _themeManager.ThemeChanged += OnThemeChanged;
+        _profileSubscription = _eventBus.Subscribe(DomainEventTypes.StudioProfileUpdated, OnProfileUpdatedEvent);
+
+        RefreshStudioIdentity();
+        ApplyCurrentTheme();
+        ActivateRoute("dashboard", preset: null);
+        UpdateResponsiveSidebarLayout();
         ClampBoundsToWorkingArea();
+    }
+
+    public string ActiveViewKey => _activeViewKey;
+
+    public bool IsSidebarCompact => _isCompact;
+
+    public int SidebarWidth => _sidebarPanel.Width;
+
+    public ThemeMode CurrentThemeMode => _themeManager.CurrentMode;
+
+    internal SettingsView SettingsViewInstance => _settingsView;
+
+    internal ClientsView ClientsViewInstance => _clientsView;
+
+    internal DashboardView DashboardViewInstance => _dashboardView;
+
+    internal Phase3PlaceholderView ProjectsPlaceholderInstance => _projectsView;
+
+    internal Phase3PlaceholderView InvoicesPlaceholderInstance => _invoicesView;
+
+    internal string StudioHeaderTitle => _studioDisplayName;
+
+    public bool TryNavigateTo(string viewKey, string? preset = null)
+    {
+        if (!_routes.ContainsKey(viewKey))
+        {
+            return false;
+        }
+
+        if (string.Equals(viewKey, _activeViewKey, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyRoutePreset(viewKey, preset);
+            return true;
+        }
+
+        if (_routes.TryGetValue(_activeViewKey, out var current) && current.View is IThemeableView themeable && themeable.HasUnsavedChanges)
+        {
+            var choice = _dirtyPromptOverride is not null
+                ? _dirtyPromptOverride()
+                : DirtyChangesPrompt.ShowPrompt(this, _themeManager.CurrentPalette, _themeManager.Typography);
+
+            if (choice == DialogResult.Cancel)
+            {
+                return false;
+            }
+
+            if (choice == DialogResult.Yes)
+            {
+                if (!themeable.TrySaveChanges())
+                {
+                    return false;
+                }
+            }
+            else if (choice == DialogResult.No)
+            {
+                themeable.DiscardChanges();
+            }
+        }
+
+        ActivateRoute(viewKey, preset);
+        return true;
     }
 
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
         ClampBoundsToWorkingArea();
+        UpdateResponsiveSidebarLayout();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateResponsiveSidebarLayout();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        switch (keyData)
+        {
+            case Keys.Control | Keys.D1:
+            case Keys.Control | Keys.NumPad1:
+                _ = TryNavigateTo("dashboard");
+                return true;
+            case Keys.Control | Keys.D2:
+            case Keys.Control | Keys.NumPad2:
+                _ = TryNavigateTo("clients");
+                return true;
+            case Keys.Control | Keys.D3:
+            case Keys.Control | Keys.NumPad3:
+                _ = TryNavigateTo("projects");
+                return true;
+            case Keys.Control | Keys.D4:
+            case Keys.Control | Keys.NumPad4:
+                _ = TryNavigateTo("invoices");
+                return true;
+            case Keys.Control | Keys.D5:
+            case Keys.Control | Keys.NumPad5:
+                _ = TryNavigateTo("settings");
+                return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (_routes.TryGetValue(_activeViewKey, out var current) && current.View is IThemeableView themeable && themeable.HasUnsavedChanges)
+        {
+            var choice = _dirtyPromptOverride is not null
+                ? _dirtyPromptOverride()
+                : DirtyChangesPrompt.ShowPrompt(this, _themeManager.CurrentPalette, _themeManager.Typography);
+
+            if (choice == DialogResult.Cancel)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            if (choice == DialogResult.Yes && !themeable.TrySaveChanges())
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            if (choice == DialogResult.No)
+            {
+                themeable.DiscardChanges();
+            }
+        }
+
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _profileSubscription.Dispose();
+            _themeManager.ThemeChanged -= OnThemeChanged;
+            if (_ownsThemeManager)
+            {
+                _themeManager.Dispose();
+            }
+            _toolTip.Dispose();
+            _studioLogoImage?.Dispose();
+            _studioLogoImage = null;
+        }
+        base.Dispose(disposing);
+    }
+
+    private NavItemButton CreateNavItem(string routeKey, string shortCode, string tooltipText, Func<bool> onClick)
+    {
+        var button = new NavItemButton(routeKey, shortCode, onClick);
+        _toolTip.SetToolTip(button, tooltipText);
+        return button;
+    }
+
+    private void ActivateRoute(string viewKey, string? preset)
+    {
+        _contentHost.SuspendLayout();
+        foreach (var (key, entry) in _routes)
+        {
+            var isTarget = string.Equals(key, viewKey, StringComparison.OrdinalIgnoreCase);
+            entry.View.Visible = isTarget;
+            entry.Nav.SetActive(isTarget);
+            if (isTarget)
+            {
+                entry.View.BringToFront();
+            }
+        }
+        _contentHost.ResumeLayout();
+
+        _activeViewKey = viewKey;
+        ApplyRoutePreset(viewKey, preset);
+    }
+
+    private void ApplyRoutePreset(string viewKey, string? preset)
+    {
+        if (string.Equals(viewKey, "projects", StringComparison.OrdinalIgnoreCase))
+        {
+            _projectsView.SetPresetFilter(preset);
+        }
+        else if (string.Equals(viewKey, "invoices", StringComparison.OrdinalIgnoreCase))
+        {
+            _invoicesView.SetPresetFilter(preset);
+        }
+        else if (string.Equals(viewKey, "dashboard", StringComparison.OrdinalIgnoreCase))
+        {
+            _dashboardView.RefreshData();
+        }
+        else if (string.Equals(viewKey, "clients", StringComparison.OrdinalIgnoreCase))
+        {
+            _clientsView.RefreshClients();
+        }
+        else if (string.Equals(viewKey, "settings", StringComparison.OrdinalIgnoreCase) && !_settingsView.HasUnsavedChanges)
+        {
+            _settingsView.LoadFromBackend();
+        }
+    }
+
+    private void UpdateResponsiveSidebarLayout()
+    {
+        if (_routes is null)
+        {
+            return;
+        }
+
+        var shouldCompact = ClientSize.Width < CompactBreakpointWidth || (_manualCompactOverride == true);
+        if (ClientSize.Width >= CompactBreakpointWidth && _manualCompactOverride != true)
+        {
+            shouldCompact = false;
+        }
+
+        _isCompact = shouldCompact;
+        _sidebarPanel.Width = _isCompact ? CompactSidebarWidth : ExpandedSidebarWidth;
+
+        _studioNameLabel.Visible = !_isCompact;
+        _workspaceTagLabel.Visible = !_isCompact;
+        _groupWorkspaceLabel.Visible = !_isCompact;
+        _groupStudioLabel.Visible = !_isCompact;
+        _offlineStatusLabel.Visible = !_isCompact;
+
+        _studioLogoBox.Location = _isCompact ? new Point(12, 16) : new Point(16, 18);
+        _sidebarToggleBtn.Location = _isCompact ? new Point(17, 56) : new Point(190, 22);
+        _themeCycleBtn.Location = _isCompact ? new Point(8, 12) : new Point(16, 8);
+        _themeCycleBtn.Size = _isCompact ? new Size(44, 30) : new Size(192, 32);
+        _themeCycleBtn.Text = _isCompact ? (_themeManager.CurrentPalette.IsDark ? "DRK" : "LGT") : _themeManager.PaletteButtonLabel;
+
+        foreach (var entry in _routes.Values)
+        {
+            entry.Nav.SetCompact(_isCompact);
+        }
+
+        var viewPad = _isCompact ? new Padding(16, 12, 16, 20) : new Padding(24, 16, 24, 24);
+        foreach (var entry in _routes.Values)
+        {
+            entry.View.Padding = viewPad;
+        }
+    }
+
+    private void ApplyCurrentTheme()
+    {
+        var palette = _themeManager.CurrentPalette;
+        var typography = _themeManager.Typography;
+
+        BackColor = palette.Background;
+        ForeColor = palette.Ink;
+        _sidebarPanel.BackColor = palette.Background;
+        _identityHeader.BackColor = palette.Background;
+        _contentHost.BackColor = palette.Background;
+        _sidebarFooter.BackColor = palette.Background;
+
+        _studioNameLabel.Font = typography.BodySemiBold;
+        _studioNameLabel.ForeColor = palette.Ink;
+        _workspaceTagLabel.Font = typography.MicroLabel;
+        _workspaceTagLabel.ForeColor = palette.TextMuted;
+        _sidebarToggleBtn.ApplyTheme(palette, typography);
+
+        _groupWorkspaceLabel.Font = typography.MicroLabel;
+        _groupWorkspaceLabel.ForeColor = palette.TextMuted;
+        _groupStudioLabel.Font = typography.MicroLabel;
+        _groupStudioLabel.ForeColor = palette.TextMuted;
+
+        _themeCycleBtn.ApplyTheme(palette, typography);
+        _themeCycleBtn.Text = _isCompact ? (palette.IsDark ? "DRK" : "LGT") : _themeManager.PaletteButtonLabel;
+        _offlineStatusLabel.Font = typography.MicroLabel;
+        _offlineStatusLabel.ForeColor = palette.TextMuted;
+
+        foreach (var entry in _routes.Values)
+        {
+            entry.Nav.ApplyTheme(palette, typography);
+            if (entry.View is IThemeableView view)
+            {
+                view.ApplyTheme(palette, typography);
+            }
+        }
+
+        _dashboardView.SetReducedMotion(_themeManager.ReducedMotion);
+        _sidebarPanel.Invalidate();
+        _studioLogoBox.Invalidate();
+    }
+
+    private void RefreshStudioIdentity()
+    {
+        var result = _studioService.GetProfile();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            return;
+        }
+
+        _studioDisplayName = string.IsNullOrWhiteSpace(result.Data.StudioName)
+            ? "my creative studio"
+            : result.Data.StudioName.Trim().ToLowerInvariant();
+        _studioNameLabel.Text = _studioDisplayName;
+
+        var previous = _studioLogoImage;
+        _studioLogoImage = LogoAssetHelper.TryLoadNonLockingBitmap(result.Data.LogoPath, _logger);
+        previous?.Dispose();
+        _studioLogoBox.Invalidate();
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke(ApplyCurrentTheme);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
+
+        ApplyCurrentTheme();
+    }
+
+    private void OnProfileUpdatedEvent(DomainEventEnvelope _)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke(RefreshStudioIdentity);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
+
+        RefreshStudioIdentity();
+    }
+
+    private void OnSidebarPaint(object? sender, PaintEventArgs e)
+    {
+        using var pen = new Pen(_themeManager.CurrentPalette.Gray200, 1f);
+        e.Graphics.DrawLine(pen, _sidebarPanel.Width - 1, 0, _sidebarPanel.Width - 1, _sidebarPanel.Height);
+    }
+
+    private void OnDividerRulePaint(object? sender, PaintEventArgs e)
+    {
+        using var pen = new Pen(_themeManager.CurrentPalette.Gray200, 1f);
+        e.Graphics.DrawLine(pen, 16, 6, _navDividerRule.Width - 16, 6);
+    }
+
+    private void OnStudioLogoPaint(object? sender, PaintEventArgs e)
+    {
+        LogoAssetHelper.PaintLogoOrMonogram(
+            e.Graphics,
+            _studioLogoBox.ClientRectangle,
+            _studioLogoImage,
+            _studioDisplayName,
+            _themeManager.CurrentPalette,
+            _themeManager.Typography);
     }
 
     private void ClampBoundsToWorkingArea()
@@ -53,5 +652,114 @@ public sealed class MainShellForm : Form
         var clampedY = Math.Clamp(Top, workingArea.Top, Math.Max(workingArea.Top, maxY));
 
         Bounds = new Rectangle(clampedX, clampedY, clampedWidth, clampedHeight);
+    }
+
+    private sealed class NavItemButton : Control
+    {
+        private readonly string _expandedLabel;
+        private readonly string _compactCode;
+        private readonly Func<bool> _onClick;
+        private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
+        private bool _active;
+        private bool _compact;
+        private bool _hovered;
+
+        public NavItemButton(string expandedLabel, string compactCode, Func<bool> onClick)
+        {
+            _expandedLabel = expandedLabel;
+            _compactCode = compactCode;
+            _onClick = onClick;
+            Dock = DockStyle.Top;
+            Height = 36;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        public void SetActive(bool active)
+        {
+            _active = active;
+            Invalidate();
+        }
+
+        public void SetCompact(bool compact)
+        {
+            _compact = compact;
+            Invalidate();
+        }
+
+        public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
+        {
+            _palette = palette;
+            Font = typography.BodyUI;
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            _ = _onClick();
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(_palette.Background);
+
+            var color = _active || _hovered ? _palette.Ink : _palette.Gray500;
+            var text = _compact
+                ? (_active ? $"→{_compactCode}" : _compactCode)
+                : (_active ? $"→ {_expandedLabel}" : $"  {_expandedLabel}");
+
+            var flags = _compact
+                ? TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+                : TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+            var bounds = _compact ? ClientRectangle : new Rectangle(16, 0, Math.Max(1, Width - 20), Height);
+            TextRenderer.DrawText(g, text, Font, bounds, color, flags);
+        }
+    }
+
+    private sealed class FallbackLogger : IAppLogger
+    {
+        public string LogFilePath => string.Empty;
+        public void LogInfo(string message) { }
+        public void LogWarning(string message) { }
+        public void LogError(string message, Exception? exception = null) { }
+    }
+
+    private sealed class FallbackStudioService : IStudioService
+    {
+        public ServiceResult<StudioProfile> GetProfile() => ServiceResult<StudioProfile>.Ok(new StudioProfile { StudioName = "My Creative Studio" });
+        public ServiceResult<StudioProfile> UpdateProfile(UpdateStudioProfileRequest request) => ServiceResult<StudioProfile>.Ok(new StudioProfile());
+        public ServiceResult<ExportResult> ExportBackup(string destinationPath) => ServiceResult<ExportResult>.Ok(new ExportResult());
+    }
+
+    private sealed class FallbackClientService : IClientService
+    {
+        public ServiceResult<IReadOnlyList<Client>> ListClients(string? search = null, bool includeArchived = false) =>
+            ServiceResult<IReadOnlyList<Client>>.Ok(Array.Empty<Client>());
+        public ServiceResult<Client> CreateClient(CreateClientRequest request) => ServiceResult<Client>.Ok(new Client());
+        public ServiceResult<Client> UpdateClient(int clientId, CreateClientRequest request) => ServiceResult<Client>.Ok(new Client());
+        public ServiceResult<Client> ArchiveClient(int clientId) => ServiceResult<Client>.Ok(new Client());
+        public ServiceResult<Client> UnarchiveClient(int clientId) => ServiceResult<Client>.Ok(new Client());
+    }
+
+    private sealed class FallbackDashboardService : IDashboardService
+    {
+        public ServiceResult<DashboardSummary> GetSummary() => ServiceResult<DashboardSummary>.Ok(new DashboardSummary());
     }
 }
