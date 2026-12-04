@@ -220,6 +220,7 @@ public sealed class MainShellAndViewsTests
         var studioService = workspace.CreateStudioService();
         var clientService = workspace.CreateClientService();
         var dashboardService = workspace.CreateDashboardService();
+        var projectService = workspace.CreateProjectService();
         var bootstrapService = new AppBootstrapService(workspace.RootDirectory, eventBus: workspace.EventBus, isP2BBackendWired: true);
 
         using var shell = new MainShellForm(
@@ -230,7 +231,8 @@ public sealed class MainShellAndViewsTests
             workspace.EventBus,
             workspace.Logger,
             themeManager,
-            Path.Combine(workspace.RootDirectory, "assets"));
+            Path.Combine(workspace.RootDirectory, "assets"),
+            projectService: projectService);
 
         var dashboard = shell.DashboardViewInstance;
         Assert.Equal(0, dashboard.CurrentSummary.ActiveProjectsCount);
@@ -248,7 +250,7 @@ public sealed class MainShellAndViewsTests
 
         dashboard.TriggerKpiDrillDownForTest("ActiveOnly");
         Assert.Equal("projects", shell.ActiveViewKey);
-        Assert.Equal("ActiveOnly", shell.ProjectsPlaceholderInstance.ActivePreset);
+        Assert.Equal("ActiveOnly", shell.ProjectsViewInstance.ActivePreset);
 
         shell.TryNavigateTo("dashboard");
         dashboard.TriggerKpiDrillDownForTest("OverdueOnly");

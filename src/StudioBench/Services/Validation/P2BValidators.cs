@@ -104,7 +104,7 @@ public static partial class P2BValidators
         return errors;
     }
 
-    private static void ValidateRequiredLength(
+    internal static void ValidateRequiredLength(
         List<FieldError> errors,
         string field,
         string value,
@@ -145,7 +145,7 @@ public static partial class P2BValidators
         }
     }
 
-    private static void ValidateOptionalMaxLength(
+    internal static void ValidateOptionalMaxLength(
         List<FieldError> errors,
         string field,
         string? value,

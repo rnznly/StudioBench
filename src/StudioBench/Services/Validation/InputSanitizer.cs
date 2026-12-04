@@ -42,4 +42,20 @@ public static class InputSanitizer
             Notes = TrimOrNull(request.Notes)
         };
     }
+
+    public static CreateProjectRequest Sanitize(CreateProjectRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new CreateProjectRequest
+        {
+            ClientId = request.ClientId,
+            Title = TrimRequired(request.Title),
+            Category = TrimOrNull(request.Category),
+            Status = request.Status,
+            AgreedRate = request.AgreedRate,
+            MaxRevisions = request.MaxRevisions,
+            DueDate = request.DueDate
+        };
+    }
 }

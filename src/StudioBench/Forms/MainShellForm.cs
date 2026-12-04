@@ -21,6 +21,7 @@ public sealed class MainShellForm : Form
 
     private readonly IStudioService _studioService;
     private readonly IClientService _clientService;
+    private readonly IProjectService _projectService;
     private readonly IDashboardService _dashboardService;
     private readonly IAppBootstrapService _bootstrapService;
     private readonly IEventBus _eventBus;
@@ -56,7 +57,7 @@ public sealed class MainShellForm : Form
 
     private readonly DashboardView _dashboardView;
     private readonly ClientsView _clientsView;
-    private readonly Phase3PlaceholderView _projectsView;
+    private readonly ProjectsView _projectsView;
     private readonly Phase3PlaceholderView _invoicesView;
     private readonly SettingsView _settingsView;
 
@@ -79,7 +80,8 @@ public sealed class MainShellForm : Form
             new FallbackLogger(),
             themeManager: null,
             assetsDirectory: null,
-            dirtyPromptOverride: null)
+            dirtyPromptOverride: null,
+            projectService: null)
     {
     }
 
@@ -92,7 +94,8 @@ public sealed class MainShellForm : Form
         IAppLogger logger,
         ThemeManager? themeManager = null,
         string? assetsDirectory = null,
-        Func<DialogResult>? dirtyPromptOverride = null)
+        Func<DialogResult>? dirtyPromptOverride = null,
+        IProjectService? projectService = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -103,6 +106,7 @@ public sealed class MainShellForm : Form
 
         _studioService = studioService;
         _clientService = clientService;
+        _projectService = projectService ?? new FallbackProjectService();
         _dashboardService = dashboardService;
         _bootstrapService = bootstrapService;
         _eventBus = eventBus;
@@ -216,10 +220,7 @@ public sealed class MainShellForm : Form
 
         _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus);
         _clientsView = new ClientsView(_clientService, _eventBus);
-        _projectsView = new Phase3PlaceholderView(
-            "projects",
-            "01 — active work",
-            "Projects, deliverables checklists, and revision tracking are implemented in Phase 3 against frozen Stage 1 contracts.");
+        _projectsView = new ProjectsView(_projectService, _clientService, _studioService, _eventBus);
         _invoicesView = new Phase3PlaceholderView(
             "invoices",
             "01 — ledger",
@@ -232,6 +233,13 @@ public sealed class MainShellForm : Form
             if (TryNavigateTo("clients"))
             {
                 _clientsView.OpenNewClientModal();
+            }
+        };
+        _dashboardView.QuickAddProjectRequested += (_, _) =>
+        {
+            if (TryNavigateTo("projects"))
+            {
+                _projectsView.OpenNewProjectModal();
             }
         };
 
@@ -277,7 +285,7 @@ public sealed class MainShellForm : Form
 
     internal DashboardView DashboardViewInstance => _dashboardView;
 
-    internal Phase3PlaceholderView ProjectsPlaceholderInstance => _projectsView;
+    internal ProjectsView ProjectsViewInstance => _projectsView;
 
     internal Phase3PlaceholderView InvoicesPlaceholderInstance => _invoicesView;
 
@@ -463,6 +471,7 @@ public sealed class MainShellForm : Form
     {
         if (string.Equals(viewKey, "projects", StringComparison.OrdinalIgnoreCase))
         {
+            _projectsView.RefreshProjects();
             _projectsView.SetPresetFilter(preset);
         }
         else if (string.Equals(viewKey, "invoices", StringComparison.OrdinalIgnoreCase))
@@ -562,6 +571,7 @@ public sealed class MainShellForm : Form
         }
 
         _dashboardView.SetReducedMotion(_themeManager.ReducedMotion);
+        _projectsView.SetReducedMotion(_themeManager.ReducedMotion);
         _sidebarPanel.Invalidate();
         _studioLogoBox.Invalidate();
     }
@@ -825,5 +835,21 @@ public sealed class MainShellForm : Form
     private sealed class FallbackDashboardService : IDashboardService
     {
         public ServiceResult<DashboardSummary> GetSummary() => ServiceResult<DashboardSummary>.Ok(new DashboardSummary());
+    }
+
+    private sealed class FallbackProjectService : IProjectService
+    {
+        public ServiceResult<IReadOnlyList<Project>> ListProjects(ProjectStatus? status = null, int? clientId = null) =>
+            ServiceResult<IReadOnlyList<Project>>.Ok(Array.Empty<Project>());
+        public ServiceResult<Project> CreateProject(CreateProjectRequest request) => ServiceResult<Project>.Ok(new Project());
+        public ServiceResult<Project> GetProjectById(int projectId) => ServiceResult<Project>.Fail(ErrorCodes.NotFound, "Not found.");
+        public ServiceResult<Project> UpdateProject(int projectId, CreateProjectRequest request) => ServiceResult<Project>.Ok(new Project());
+        public ServiceResult<Project> UpdateProjectStatus(int projectId, ProjectStatus status) => ServiceResult<Project>.Ok(new Project());
+        public ServiceResult<Project> LogRevision(int projectId) => ServiceResult<Project>.Ok(new Project());
+        public ServiceResult<IReadOnlyList<Deliverable>> ListDeliverables(int projectId) =>
+            ServiceResult<IReadOnlyList<Deliverable>>.Ok(Array.Empty<Deliverable>());
+        public ServiceResult<Deliverable> AddDeliverable(int projectId, string title) => ServiceResult<Deliverable>.Ok(new Deliverable());
+        public ServiceResult<Deliverable> ToggleDeliverable(int deliverableId, bool isCompleted) => ServiceResult<Deliverable>.Ok(new Deliverable());
+        public ServiceResult DeleteDeliverable(int deliverableId) => ServiceResult.Ok();
     }
 }

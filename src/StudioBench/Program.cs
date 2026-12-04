@@ -49,10 +49,13 @@ internal static class Program
 
         var studioProfileRepo = new StudioProfileRepository(connectionFactory);
         var clientRepo = new ClientRepository(connectionFactory, dateProvider);
+        var projectRepo = new ProjectRepository(connectionFactory, dateProvider);
+        var deliverableRepo = new DeliverableRepository(connectionFactory);
         var dashboardRepo = new DashboardRepository(connectionFactory, dateProvider);
 
         IStudioService studioService = new StudioService(studioProfileRepo, connectionFactory, eventBus, dateProvider, logger);
         IClientService clientService = new ClientService(clientRepo, eventBus, dateProvider, logger);
+        IProjectService projectService = new ProjectService(projectRepo, deliverableRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
 
         // Phase 3 hook invokes IInvoiceService.RefreshOverdueStatuses() here before opening the shell.
@@ -64,7 +67,8 @@ internal static class Program
             bootstrapService,
             eventBus,
             logger,
-            themeManager);
+            themeManager,
+            projectService: projectService);
 
         Application.Run(mainShell);
     }

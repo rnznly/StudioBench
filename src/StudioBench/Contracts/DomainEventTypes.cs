@@ -19,6 +19,10 @@ public static class DomainEventTypes
     public const string ProjectRevisionLimitExceeded = "project.revision.limit_exceeded";
     public const string ProjectDeliverableCreated = "project.deliverable.created";
     public const string ProjectDeliverableToggled = "project.deliverable.toggled";
+    /// <summary>
+    /// Stage 2 / P3A deliverable deletion event (added to <see cref="All"/> during P3B Stage 2 cutover).
+    /// </summary>
+    public const string ProjectDeliverableDeleted = "project.deliverable.deleted";
     public const string InvoiceRecordCreated = "invoice.record.created";
     public const string InvoiceRecordUpdated = "invoice.record.updated";
     public const string InvoiceStatusIssued = "invoice.status.issued";
