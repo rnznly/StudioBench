@@ -20,6 +20,7 @@ public sealed class InvoicesView : UserControl, IThemeableView
     private readonly IPdfExportService _pdfExportService;
     private readonly IClientService _clientService;
     private readonly IProjectService _projectService;
+    private readonly IStudioService? _studioService;
     private readonly IDateProvider _dateProvider;
     private readonly IEventBus _eventBus;
     private readonly IDisposable _subscription;
@@ -88,7 +89,8 @@ public sealed class InvoicesView : UserControl, IThemeableView
         IClientService clientService,
         IProjectService projectService,
         IEventBus eventBus,
-        IDateProvider? dateProvider = null)
+        IDateProvider? dateProvider = null,
+        IStudioService? studioService = null)
     {
         ArgumentNullException.ThrowIfNull(invoiceService);
         ArgumentNullException.ThrowIfNull(pdfExportService);
@@ -100,6 +102,7 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _pdfExportService = pdfExportService;
         _clientService = clientService;
         _projectService = projectService;
+        _studioService = studioService;
         _eventBus = eventBus;
         _dateProvider = dateProvider ?? new SystemDateProvider();
 
@@ -144,9 +147,13 @@ public sealed class InvoicesView : UserControl, IThemeableView
 
         _toolbarPanel.SizeChanged += (_, _) =>
         {
-            var ctaX = Math.Max(480, _toolbarPanel.Width - _newInvoiceButton.Width);
+            var ctaX = Math.Max(320, _toolbarPanel.Width - _newInvoiceButton.Width);
             _newInvoiceButton.Location = new Point(ctaX, 14);
-            _filterBar.Size = new Size(Math.Max(260, ctaX - 16), 56);
+            var barWidth = Math.Max(220, ctaX - 16);
+            var preferred = _filterBar.GetPreferredSize(new Size(barWidth, 0));
+            var barHeight = Math.Max(34, preferred.Height + 6);
+            _filterBar.Size = new Size(barWidth, barHeight);
+            _toolbarPanel.Height = Math.Max(58, barHeight + 18);
         };
 
         _toolbarPanel.Controls.Add(_filterBar);
@@ -277,7 +284,8 @@ public sealed class InvoicesView : UserControl, IThemeableView
             _projectService,
             _palette,
             _typography,
-            _dateProvider);
+            _dateProvider,
+            currencySymbol: ResolveStudioCurrencySymbol());
         ModalDialogHelper.ClampModalToWorkingArea(modal, FindForm(), 620, 660);
         if (ModalDialogHelper.ShowWithBackdrop(modal, FindForm()) == DialogResult.OK && modal.SavedInvoice is not null)
         {
@@ -377,6 +385,10 @@ public sealed class InvoicesView : UserControl, IThemeableView
             _suppressSelectionChange = true;
             _grid.ClearSelection();
             _grid.Rows[idx].Selected = true;
+            if (_grid.Columns.Count > 0 && _grid.Visible)
+            {
+                _grid.CurrentCell = _grid.Rows[idx].Cells[0];
+            }
             _suppressSelectionChange = false;
         }
 
@@ -496,15 +508,15 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _detailContent.Dock = DockStyle.Fill;
         _detailContent.AutoScroll = true;
 
-        var headerBox = new Panel { Dock = DockStyle.Top, Height = 64 };
+        var headerBox = new Panel { Dock = DockStyle.Top, Height = 86 };
         _detailNumberLabel.Location = new Point(0, 0);
-        _detailNumberLabel.Size = new Size(220, 30);
-        _detailStatusPill.Location = new Point(0, 34);
+        _detailNumberLabel.Size = new Size(260, 28);
+        _detailStatusPill.Location = new Point(0, 32);
         _detailStatusPill.Width = 114;
-        _detailOverduePill.Location = new Point(122, 33);
+        _detailOverduePill.Location = new Point(122, 31);
 
-        _detailMetaLabel.Location = new Point(230, 8);
-        _detailMetaLabel.Size = new Size(240, 20);
+        _detailMetaLabel.Location = new Point(0, 62);
+        _detailMetaLabel.Size = new Size(460, 20);
         _detailMetaLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _detailMetaLabel.AutoEllipsis = true;
 
@@ -651,6 +663,10 @@ public sealed class InvoicesView : UserControl, IThemeableView
             {
                 _grid.ClearSelection();
                 _grid.Rows[targetIdx].Selected = true;
+                if (_grid.Columns.Count > 0 && _grid.Visible)
+                {
+                    _grid.CurrentCell = _grid.Rows[targetIdx].Cells[0];
+                }
             }
             _selectedInvoice = _visibleInvoices[targetIdx];
         }
@@ -694,13 +710,14 @@ public sealed class InvoicesView : UserControl, IThemeableView
             InvoiceStatus.Paid => "✓ PAID",
             _ => inv.Status.ToString().ToUpperInvariant()
         };
-        _detailStatusPill.Variant = inv.Status == InvoiceStatus.Overdue
-            ? StatusBadgeVariant.CriticalAlert
-            : inv.Status is InvoiceStatus.Unpaid or InvoiceStatus.Partial
-                ? StatusBadgeVariant.ClientActive
-                : inv.Status is InvoiceStatus.Draft or InvoiceStatus.Void
-                    ? StatusBadgeVariant.ClientArchived
-                    : StatusBadgeVariant.Neutral;
+        _detailStatusPill.Variant = inv.Status switch
+        {
+            InvoiceStatus.Overdue => StatusBadgeVariant.CriticalAlert,
+            InvoiceStatus.Unpaid or InvoiceStatus.Partial => StatusBadgeVariant.ClientActive,
+            InvoiceStatus.Void => StatusBadgeVariant.InvoiceVoid,
+            InvoiceStatus.Draft => StatusBadgeVariant.ClientArchived,
+            _ => StatusBadgeVariant.Neutral
+        };
 
         var showOverdueAlert = inv.Status == InvoiceStatus.Overdue || inv.IsOverdue;
         _isOverdueAlertActive = showOverdueAlert;
@@ -803,12 +820,14 @@ public sealed class InvoicesView : UserControl, IThemeableView
 
     private void OnGridSelectionChanged(object? sender, EventArgs e)
     {
-        if (_suppressSelectionChange || _grid.CurrentRow is null)
+        if (_suppressSelectionChange)
         {
             return;
         }
 
-        var idx = _grid.CurrentRow.Index;
+        var idx = _grid.SelectedRows.Count > 0
+            ? _grid.SelectedRows[0].Index
+            : _grid.CurrentRow?.Index ?? -1;
         if (idx >= 0 && idx < _visibleInvoices.Count)
         {
             _selectedInvoice = _visibleInvoices[idx];
@@ -864,7 +883,8 @@ public sealed class InvoicesView : UserControl, IThemeableView
             _palette,
             _typography,
             _dateProvider,
-            _selectedInvoice);
+            _selectedInvoice,
+            currencySymbol: ResolveStudioCurrencySymbol());
         ModalDialogHelper.ClampModalToWorkingArea(modal, FindForm(), 620, 660);
         if (ModalDialogHelper.ShowWithBackdrop(modal, FindForm()) == DialogResult.OK)
         {
@@ -978,6 +998,19 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _ => inv.Status.ToString().ToUpperInvariant()
     };
 
+    private string ResolveStudioCurrencySymbol()
+    {
+        if (_studioService is null)
+        {
+            return "₱";
+        }
+
+        var profileRes = _studioService.GetProfile();
+        return profileRes.IsSuccess && profileRes.Data is not null && !string.IsNullOrWhiteSpace(profileRes.Data.CurrencySymbol)
+            ? profileRes.Data.CurrencySymbol
+            : "₱";
+    }
+
     private void OnDomainEventReceived(DomainEventEnvelope envelope)
     {
         if (IsDisposed)
@@ -989,7 +1022,13 @@ public sealed class InvoicesView : UserControl, IThemeableView
             DomainEventTypes.StudioProfileUpdated or
             DomainEventTypes.StudioDatabaseRestored or
             DomainEventTypes.SystemDatabaseInitialized or
+            DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
+            DomainEventTypes.ClientRecordArchived or
+            DomainEventTypes.ClientRecordUnarchived or
+            DomainEventTypes.ProjectRecordCreated or
+            DomainEventTypes.ProjectRecordUpdated or
+            DomainEventTypes.ProjectStatusChanged or
             DomainEventTypes.InvoiceRecordCreated or
             DomainEventTypes.InvoiceRecordUpdated or
             DomainEventTypes.InvoiceStatusIssued or

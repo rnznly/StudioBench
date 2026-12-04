@@ -400,4 +400,87 @@ public sealed class InvoicesViewTests
         Assert.Equal("Baseline Client", shell.ClientsViewInstance.LoadedClients[0].FullName);
         Assert.False(shell.SettingsViewInstance.HasUnsavedChanges);
     }
+
+    [Fact]
+    public void AuditRegressions_EditorCurrencyOverflowArchivedDraft_AndDashboardMidnightSync()
+    {
+        using var ws = new TestWorkspace(today: new DateOnly(2026, 6, 15));
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+
+        var studioService = ws.CreateStudioService();
+        var clientService = ws.CreateClientService();
+        var projectService = ws.CreateProjectService();
+        var invoiceService = ws.CreateInvoiceService();
+        var dashboardService = ws.CreateDashboardService();
+
+        Assert.True(studioService.UpdateProfile(new UpdateStudioProfileRequest
+        {
+            StudioName = "Dollar Studio",
+            OwnerName = "Owner",
+            CurrencySymbol = "$"
+        }).IsSuccess);
+
+        var activeClient = clientService.CreateClient(new CreateClientRequest { FullName = "Active Co" }).Data!;
+        var laterArchivedClient = clientService.CreateClient(new CreateClientRequest { FullName = "Soon Archived Co" }).Data!;
+
+        var draftForSoonArchived = invoiceService.CreateInvoice(new CreateInvoiceRequest
+        {
+            ClientId = laterArchivedClient.Id,
+            IssueDate = new DateOnly(2026, 6, 15),
+            DueDate = new DateOnly(2026, 6, 30),
+            Status = CreateInvoiceStatus.Draft,
+            Items = [new InvoiceItemInput { Description = "Draft Work", Quantity = 1, UnitPrice = 250m }]
+        }).Data!;
+        Assert.True(clientService.ArchiveClient(laterArchivedClient.Id).IsSuccess);
+
+        using var typography = new TypographyRegistry();
+        var palette = CodeAnastasyaPalette.CreateLight();
+
+        // 1) Custom currency symbol + giant price overflow safety in live subtotal calculation
+        using var newModal = new InvoiceEditorModal(
+            invoiceService,
+            clientService,
+            projectService,
+            palette,
+            typography,
+            ws.DateProvider,
+            currencySymbol: "$");
+        Assert.StartsWith("SUBTOTAL: $", newModal.SubtotalTextForTest, StringComparison.Ordinal);
+
+        newModal.SetItemsForTest([new InvoiceItemInput { Description = "Massive", Quantity = 9999, UnitPrice = 999999999999999999m }]);
+        Assert.StartsWith("SUBTOTAL: $", newModal.SubtotalTextForTest, StringComparison.Ordinal);
+
+        // 2) Draft whose client was archived keeps its original archived client instead of silently switching to activeClient
+        using var archivedDraftModal = new InvoiceEditorModal(
+            invoiceService,
+            clientService,
+            projectService,
+            palette,
+            typography,
+            ws.DateProvider,
+            existingDraft: draftForSoonArchived);
+        Assert.False(archivedDraftModal.TrySubmit());
+        Assert.Contains("ARCHIVED", archivedDraftModal.BannerTextForTest, StringComparison.Ordinal);
+
+        // 3) DashboardView demand sync promotes Unpaid -> Overdue across midnight without re-entrant loop
+        var dueTomorrow = invoiceService.CreateInvoice(new CreateInvoiceRequest
+        {
+            ClientId = activeClient.Id,
+            IssueDate = new DateOnly(2026, 6, 15),
+            DueDate = new DateOnly(2026, 6, 15),
+            Status = CreateInvoiceStatus.Unpaid,
+            Items = [new InvoiceItemInput { Description = "Retainer", Quantity = 1, UnitPrice = 100m }]
+        }).Data!;
+
+        using var dashboard = new DashboardView(dashboardService, studioService, ws.EventBus, invoiceService);
+        ws.DateProvider.Today = new DateOnly(2026, 6, 16);
+        ws.PublishedEvents.Clear();
+
+        dashboard.RefreshData();
+
+        var reloaded = invoiceService.GetInvoiceById(dueTomorrow.Id).Data!;
+        Assert.Equal(InvoiceStatus.Overdue, reloaded.Status);
+        Assert.True(dashboard.IsOverdueCriticalAlertActiveForTest);
+        Assert.Equal(1, ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected));
+    }
 }

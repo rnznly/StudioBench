@@ -73,7 +73,8 @@ public sealed class InvoiceEditorModal : Form
         TypographyRegistry typography,
         IDateProvider? dateProvider = null,
         Invoice? existingDraft = null,
-        int? preselectedClientId = null)
+        int? preselectedClientId = null,
+        string? currencySymbol = null)
     {
         ArgumentNullException.ThrowIfNull(invoiceService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -91,6 +92,10 @@ public sealed class InvoiceEditorModal : Form
         if (existingDraft is not null && !string.IsNullOrWhiteSpace(existingDraft.CurrencySymbol))
         {
             _currencySymbol = existingDraft.CurrencySymbol;
+        }
+        else if (!string.IsNullOrWhiteSpace(currencySymbol))
+        {
+            _currencySymbol = currencySymbol;
         }
 
         var today = _dateProvider.Today;
@@ -380,6 +385,10 @@ public sealed class InvoiceEditorModal : Form
         RecalculateSubtotal();
     }
 
+    internal string SubtotalTextForTest => _subtotalLabel.Text;
+
+    internal string BannerTextForTest => _bannerLabel.Text;
+
     internal string? GetFieldErrorForTest(string field) => field switch
     {
         "clientId" => _clientErrorLabel.Visible ? _clientErrorLabel.Text : null,
@@ -480,6 +489,16 @@ public sealed class InvoiceEditorModal : Form
             return true;
         }
 
+        if (keyData == Keys.Enter &&
+            ActiveControl is not ButtonBase &&
+            !_clientCombo.DroppedDown &&
+            !_projectCombo.DroppedDown &&
+            !_statusCombo.DroppedDown)
+        {
+            TrySubmit();
+            return true;
+        }
+
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
@@ -503,53 +522,55 @@ public sealed class InvoiceEditorModal : Form
         var rowPanel = new Panel
         {
             Width = 540,
-            Height = 36,
+            Height = 38,
             Margin = new Padding(0, 0, 0, 6),
             BackColor = _palette.Background
         };
 
         var descBox = new TextBox
         {
-            Location = new Point(0, 6),
-            Width = 280,
+            Dock = DockStyle.Fill,
             Font = _typography.InputMono,
             BackColor = _palette.Gray50,
             ForeColor = _palette.Ink,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             PlaceholderText = "Description (2–200 chars)",
             MaxLength = 200,
             Text = item.Description
         };
+        var descHost = WrapLineInput(descBox, new Rectangle(0, 3, 280, 32));
 
         var qtyBox = new TextBox
         {
-            Location = new Point(288, 6),
-            Width = 64,
+            Dock = DockStyle.Fill,
             Font = _typography.InputMono,
             BackColor = _palette.Gray50,
             ForeColor = _palette.Ink,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             TextAlign = HorizontalAlignment.Right,
+            MaxLength = 5,
             Text = item.Quantity.ToString(CultureInfo.InvariantCulture)
         };
+        var qtyHost = WrapLineInput(qtyBox, new Rectangle(288, 3, 64, 32));
 
         var priceBox = new TextBox
         {
-            Location = new Point(360, 6),
-            Width = 108,
+            Dock = DockStyle.Fill,
             Font = _typography.InputMono,
             BackColor = _palette.Gray50,
             ForeColor = _palette.Ink,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             TextAlign = HorizontalAlignment.Right,
+            MaxLength = 13,
             Text = item.UnitPrice.ToString("0.00", CultureInfo.InvariantCulture)
         };
+        var priceHost = WrapLineInput(priceBox, new Rectangle(360, 3, 108, 32));
 
         var removeBtn = new MonochromeButton
         {
             Text = "×",
             Kind = MonochromeButtonKind.InlineLink,
-            Location = new Point(474, 4),
+            Location = new Point(474, 5),
             Size = new Size(34, 28),
             AccessibleName = "Remove line item"
         };
@@ -582,14 +603,33 @@ public sealed class InvoiceEditorModal : Form
             RecalculateSubtotal();
         };
 
-        rowPanel.Controls.Add(descBox);
-        rowPanel.Controls.Add(qtyBox);
-        rowPanel.Controls.Add(priceBox);
+        rowPanel.Controls.Add(descHost);
+        rowPanel.Controls.Add(qtyHost);
+        rowPanel.Controls.Add(priceHost);
         rowPanel.Controls.Add(removeBtn);
 
         _itemRows.Add(entry);
         _itemsList.Controls.Add(rowPanel);
         UpdateRemoveButtonVisibility();
+    }
+
+    private Panel WrapLineInput(TextBox inner, Rectangle bounds)
+    {
+        var host = new Panel
+        {
+            Bounds = bounds,
+            Padding = new Padding(8, 6, 8, 5),
+            BackColor = _palette.Background
+        };
+        host.Paint += (_, e) =>
+        {
+            var border = inner.Focused ? _palette.Ink : _palette.ControlBorder;
+            RoundedDrawing.FillAndDrawRounded(e.Graphics, host.ClientRectangle, 6, _palette.Gray50, border, 1f);
+        };
+        inner.GotFocus += (_, _) => host.Invalidate();
+        inner.LostFocus += (_, _) => host.Invalidate();
+        host.Controls.Add(inner);
+        return host;
     }
 
     private void UpdateRemoveButtonVisibility()
@@ -604,18 +644,36 @@ public sealed class InvoiceEditorModal : Form
     private void RecalculateSubtotal()
     {
         var total = 0m;
+        var overflowed = false;
         foreach (var row in _itemRows)
         {
             if (int.TryParse(row.QuantityText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var q) &&
-                q > 0 &&
+                q is >= 1 and <= 9999 &&
                 decimal.TryParse(row.UnitPriceText.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var p) &&
-                p >= 0m)
+                p >= 0m &&
+                p <= MoneyConverter.MaxItemOrRateMajor)
             {
-                total = MoneyConverter.RoundCurrency(total + MoneyConverter.RoundCurrency(q * p));
+                try
+                {
+                    var line = MoneyConverter.RoundCurrency(q * p);
+                    total = MoneyConverter.RoundCurrency(total + line);
+                    if (total > MoneyConverter.MaxInvoiceTotalMajor)
+                    {
+                        overflowed = true;
+                        break;
+                    }
+                }
+                catch (OverflowException)
+                {
+                    overflowed = true;
+                    break;
+                }
             }
         }
 
-        _subtotalLabel.Text = $"SUBTOTAL: {_currencySymbol}{total.ToString("N2", CultureInfo.InvariantCulture)}";
+        _subtotalLabel.Text = overflowed
+            ? "SUBTOTAL: EXCEEDS MAX"
+            : $"SUBTOTAL: {_currencySymbol}{total.ToString("N2", CultureInfo.InvariantCulture)}";
     }
 
     private void PopulateClients(int? targetClientId)
@@ -632,6 +690,16 @@ public sealed class InvoiceEditorModal : Form
                 _clientCombo.Items.Add(string.IsNullOrWhiteSpace(c.CompanyName)
                     ? c.FullName
                     : $"{c.FullName} — {c.CompanyName}");
+            }
+        }
+
+        if (targetClientId.HasValue && _clients.All(c => c.Id != targetClientId.Value))
+        {
+            var targetRes = _clientService.GetClientById(targetClientId.Value);
+            if (targetRes.IsSuccess && targetRes.Data is not null)
+            {
+                _clients.Insert(0, targetRes.Data);
+                _clientCombo.Items.Insert(0, $"{targetRes.Data.FullName} (Archived)");
             }
         }
 

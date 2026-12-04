@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
+using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Models;
 using StudioBench.Services.Validation;
@@ -38,6 +39,13 @@ public sealed class ProjectService : IProjectService
         {
             var projects = _projectRepository.ListProjects(status, clientId);
             return ServiceResult<IReadOnlyList<Project>>.Ok(projects);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked listing projects.", ex);
+            return ServiceResult<IReadOnlyList<Project>>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {
@@ -88,6 +96,13 @@ public sealed class ProjectService : IProjectService
             _eventBus.Publish(BuildProjectRecordEvent(DomainEventTypes.ProjectRecordCreated, created));
             return ServiceResult<Project>.Ok(created);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked creating project.", ex);
+            return ServiceResult<Project>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError("SQLite error creating project.", ex);
@@ -110,6 +125,13 @@ public sealed class ProjectService : IProjectService
             }
 
             return ServiceResult<Project>.Ok(project);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked loading project {projectId}.", ex);
+            return ServiceResult<Project>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {
@@ -180,6 +202,13 @@ public sealed class ProjectService : IProjectService
 
             return ServiceResult<Project>.Ok(updated);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked updating project {projectId}.", ex);
+            return ServiceResult<Project>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError($"SQLite error updating project {projectId}.", ex);
@@ -226,6 +255,13 @@ public sealed class ProjectService : IProjectService
             var updated = outcome.Project!;
             _eventBus.Publish(BuildStatusChangedEvent(outcome.PreviousStatus!.Value, updated));
             return ServiceResult<Project>.Ok(updated);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked updating status for project {projectId}.", ex);
+            return ServiceResult<Project>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {
@@ -286,6 +322,13 @@ public sealed class ProjectService : IProjectService
 
             return ServiceResult<Project>.Ok(updated);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked logging revision for project {projectId}.", ex);
+            return ServiceResult<Project>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError($"SQLite error logging revision for project {projectId}.", ex);
@@ -308,6 +351,13 @@ public sealed class ProjectService : IProjectService
             }
 
             return ServiceResult<IReadOnlyList<Deliverable>>.Ok(items);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked listing deliverables for project {projectId}.", ex);
+            return ServiceResult<IReadOnlyList<Deliverable>>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {
@@ -357,6 +407,13 @@ public sealed class ProjectService : IProjectService
 
             return ServiceResult<Deliverable>.Ok(created);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked adding deliverable to project {projectId}.", ex);
+            return ServiceResult<Deliverable>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError($"SQLite error adding deliverable to project {projectId}.", ex);
@@ -395,6 +452,13 @@ public sealed class ProjectService : IProjectService
 
             return ServiceResult<Deliverable>.Ok(updated);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked toggling deliverable {deliverableId}.", ex);
+            return ServiceResult<Deliverable>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError($"SQLite error toggling deliverable {deliverableId}.", ex);
@@ -431,6 +495,13 @@ public sealed class ProjectService : IProjectService
             });
 
             return ServiceResult.Ok();
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked deleting deliverable {deliverableId}.", ex);
+            return ServiceResult.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {

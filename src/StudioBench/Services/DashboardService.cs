@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
+using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Models;
 
@@ -24,6 +25,13 @@ public sealed class DashboardService : IDashboardService
         try
         {
             return ServiceResult<DashboardSummary>.Ok(_repository.GetSummary());
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked loading dashboard summary.", ex);
+            return ServiceResult<DashboardSummary>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {

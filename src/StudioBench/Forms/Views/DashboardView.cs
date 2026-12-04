@@ -15,6 +15,7 @@ public sealed class DashboardView : UserControl, IThemeableView
     private readonly IDashboardService _dashboardService;
     private readonly IStudioService _studioService;
     private readonly IEventBus _eventBus;
+    private readonly IInvoiceService? _invoiceService;
     private readonly IDisposable _subscription;
 
     private readonly Panel _headerPanel = new();
@@ -47,11 +48,13 @@ public sealed class DashboardView : UserControl, IThemeableView
     private bool _isCompactKpiGrid;
     private DashboardSummary _currentSummary = new();
     private string _currencySymbol = "₱";
+    private bool _isSyncingOverdue;
 
     public DashboardView(
         IDashboardService dashboardService,
         IStudioService studioService,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        IInvoiceService? invoiceService = null)
     {
         ArgumentNullException.ThrowIfNull(dashboardService);
         ArgumentNullException.ThrowIfNull(studioService);
@@ -60,6 +63,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         _dashboardService = dashboardService;
         _studioService = studioService;
         _eventBus = eventBus;
+        _invoiceService = invoiceService;
 
         DoubleBuffered = true;
         AutoScroll = true;
@@ -220,6 +224,19 @@ public sealed class DashboardView : UserControl, IThemeableView
 
     public void RefreshData()
     {
+        if (_invoiceService is not null && !_isSyncingOverdue)
+        {
+            _isSyncingOverdue = true;
+            try
+            {
+                _ = _invoiceService.RefreshOverdueStatuses();
+            }
+            finally
+            {
+                _isSyncingOverdue = false;
+            }
+        }
+
         var profileResult = _studioService.GetProfile();
         if (profileResult.IsSuccess && profileResult.Data is not null && !string.IsNullOrWhiteSpace(profileResult.Data.CurrencySymbol))
         {

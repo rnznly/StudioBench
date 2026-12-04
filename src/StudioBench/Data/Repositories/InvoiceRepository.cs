@@ -114,7 +114,7 @@ public sealed class InvoiceRepository
         var today = _dateProvider.Today;
 
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var clientInfo = ReadClientInfo(conn, tx, request.ClientId);
         if (clientInfo is null)
@@ -206,7 +206,7 @@ public sealed class InvoiceRepository
         var today = _dateProvider.Today;
 
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var existingList = ReadInvoices(conn, tx, null, null, invoiceId);
         if (existingList.Count == 0)
@@ -311,7 +311,7 @@ public sealed class InvoiceRepository
         var today = _dateProvider.Today;
 
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var existingList = ReadInvoices(conn, tx, null, null, invoiceId);
         if (existingList.Count == 0)
@@ -371,7 +371,7 @@ public sealed class InvoiceRepository
     internal InvoiceWriteOutcome VoidInvoice(int invoiceId, string? reason)
     {
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var existingList = ReadInvoices(conn, tx, null, null, invoiceId);
         if (existingList.Count == 0)
@@ -414,7 +414,7 @@ public sealed class InvoiceRepository
         var paymentCents = MoneyConverter.ToCents(request.AmountPaid, MoneyConverter.MaxInvoiceTotalCents, minCents: 1L);
 
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var existingList = ReadInvoices(conn, tx, null, null, invoiceId);
         if (existingList.Count == 0)
@@ -487,7 +487,7 @@ public sealed class InvoiceRepository
         var todayText = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         using var conn = _connectionFactory.OpenConnection();
-        using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
 
         var paymentsByInvoice = ReadPaymentsByInvoice(conn, tx, invoiceId: null);
         var candidates = new List<(

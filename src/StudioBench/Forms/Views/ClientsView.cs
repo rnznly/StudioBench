@@ -178,6 +178,10 @@ public sealed class ClientsView : UserControl, IThemeableView
         {
             _grid.ClearSelection();
             _grid.Rows[idx].Selected = true;
+            if (_grid.Columns.Count > 0 && _grid.Visible)
+            {
+                _grid.CurrentCell = _grid.Rows[idx].Cells[0];
+            }
         }
         _selectedClientId = clientId;
         _suppressSelectionChange = false;
@@ -251,6 +255,10 @@ public sealed class ClientsView : UserControl, IThemeableView
         {
             _grid.ClearSelection();
             _grid.Rows[selectedIdx].Selected = true;
+            if (_grid.Columns.Count > 0 && _grid.Visible)
+            {
+                _grid.CurrentCell = _grid.Rows[selectedIdx].Cells[0];
+            }
             _selectedClientId = _loadedClients[selectedIdx].Id;
         }
         else
@@ -433,12 +441,14 @@ public sealed class ClientsView : UserControl, IThemeableView
 
     private void OnGridSelectionChanged(object? sender, EventArgs e)
     {
-        if (_suppressSelectionChange || _grid.SelectedRows.Count == 0)
+        if (_suppressSelectionChange)
         {
             return;
         }
 
-        var idx = _grid.SelectedRows[0].Index;
+        var idx = _grid.SelectedRows.Count > 0
+            ? _grid.SelectedRows[0].Index
+            : _grid.CurrentRow?.Index ?? -1;
         if (idx < 0 || idx >= _loadedClients.Count)
         {
             return;
@@ -457,6 +467,20 @@ public sealed class ClientsView : UserControl, IThemeableView
         _detailPanel.Dock = DockStyle.Bottom;
         _detailPanel.Height = 148;
         _detailPanel.Padding = new Padding(0, 8, 0, 0);
+        _detailPanel.SizeChanged += (_, _) =>
+        {
+            var availW = Math.Max(220, _detailPanel.ClientSize.Width);
+            _detailContent.Width = availW;
+            _detailMetricsFlow.Width = availW;
+            var prefH = Math.Max(68, _detailMetricsFlow.GetPreferredSize(new Size(availW, 0)).Height);
+            _detailMetricsFlow.Height = prefH;
+            _detailContent.Height = 32 + prefH;
+            var desiredDrawerH = Math.Max(148, 44 + 32 + prefH);
+            if (_detailPanel.Height != desiredDrawerH)
+            {
+                _detailPanel.Height = desiredDrawerH;
+            }
+        };
 
         _detailTopRule.Dock = DockStyle.Top;
         _detailTopRule.Height = 1;
@@ -484,7 +508,7 @@ public sealed class ClientsView : UserControl, IThemeableView
         _detailMetricsFlow.Size = new Size(920, 68);
         _detailMetricsFlow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _detailMetricsFlow.FlowDirection = FlowDirection.LeftToRight;
-        _detailMetricsFlow.WrapContents = false;
+        _detailMetricsFlow.WrapContents = true;
 
         string[] captions = ["PROJECTS (ACTIVE / TOTAL)", "TOTAL BILLED", "TOTAL PAID", "UNPAID BALANCE"];
         foreach (var caption in captions)

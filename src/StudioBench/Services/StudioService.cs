@@ -333,6 +333,13 @@ public sealed class StudioService : IStudioService
                 {
                     RestoreFromRollback(rollbackPath, livePath);
                 }
+                else if (!liveExists)
+                {
+                    SqliteConnection.ClearAllPools();
+                    TryDeleteBestEffort(livePath);
+                    TryDeleteBestEffort($"{livePath}-wal");
+                    TryDeleteBestEffort($"{livePath}-shm");
+                }
 
                 TryDeleteBestEffort(markerPath);
                 TryDeleteBestEffort(rollbackPath);

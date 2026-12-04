@@ -227,10 +227,10 @@ public sealed class MainShellForm : Form
         _contentHost.Dock = DockStyle.Fill;
         _contentHost.AutoScroll = true;
 
-        _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus);
+        _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus, _invoiceService);
         _clientsView = new ClientsView(_clientService, _eventBus, _studioService);
         _projectsView = new ProjectsView(_projectService, _clientService, _studioService, _eventBus);
-        _invoicesView = new InvoicesView(_invoiceService, _pdfExportService, _clientService, _projectService, _eventBus, _dateProvider);
+        _invoicesView = new InvoicesView(_invoiceService, _pdfExportService, _clientService, _projectService, _eventBus, _dateProvider, _studioService);
         _settingsView = new SettingsView(_studioService, _bootstrapService, _eventBus, _themeManager, _logger, assetsDirectory);
 
         _dashboardView.DrillDownRequested += (_, target) => TryNavigateTo(target.ViewKey, target.Preset);

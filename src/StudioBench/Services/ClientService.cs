@@ -137,6 +137,13 @@ public sealed class ClientService : IClientService
             _eventBus.Publish(BuildClientRecordEvent(DomainEventTypes.ClientRecordCreated, created));
             return ServiceResult<Client>.Ok(created);
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked creating client.", ex);
+            return ServiceResult<Client>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError("SQLite error creating client.", ex);
@@ -177,6 +184,13 @@ public sealed class ClientService : IClientService
 
             _eventBus.Publish(BuildClientRecordEvent(DomainEventTypes.ClientRecordUpdated, updated));
             return ServiceResult<Client>.Ok(updated);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked updating client {clientId}.", ex);
+            return ServiceResult<Client>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {
@@ -220,6 +234,13 @@ public sealed class ClientService : IClientService
             });
 
             return ServiceResult<Client>.Ok(updated);
+        }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError($"SQLite database locked updating archive state for client {clientId}.", ex);
+            return ServiceResult<Client>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex)
         {

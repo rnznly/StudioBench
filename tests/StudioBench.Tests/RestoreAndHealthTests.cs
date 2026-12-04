@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
+using StudioBench.Data;
+using StudioBench.Data.Repositories;
 using StudioBench.Models;
 using StudioBench.Services;
 using Xunit;
@@ -104,5 +106,56 @@ public sealed class RestoreAndHealthTests
         var logContent = File.ReadAllText(ws.LogPath);
         Assert.Contains("Simulated I/O error", logContent, StringComparison.Ordinal);
         Assert.Contains(@"C:\Users\<redacted>", logContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Services_WhenSqliteWriteLockContends_TranslateBusyTimeoutToErrDatabaseLocked()
+    {
+        using var ws = new TestWorkspace(today: new DateOnly(2026, 6, 15));
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+
+        var seedClient = ws.CreateClientService().CreateClient(new CreateClientRequest { FullName = "Lock Test Client" }).Data!;
+
+        var shortFactory = new SqliteConnectionFactory(ws.DatabasePath, busyTimeoutMs: 50, commandTimeoutSeconds: 1);
+        var clientSvc = new ClientService(new ClientRepository(shortFactory, ws.DateProvider), ws.EventBus, ws.DateProvider, ws.Logger);
+        var projectSvc = new ProjectService(
+            new ProjectRepository(shortFactory, ws.DateProvider),
+            new DeliverableRepository(shortFactory),
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        var invoiceSvc = new InvoiceService(
+            new InvoiceRepository(shortFactory, ws.DateProvider),
+            new PaymentRepository(shortFactory),
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        var dashSvc = new DashboardService(new DashboardRepository(shortFactory, ws.DateProvider), ws.Logger);
+
+        using var lockConn = ws.ConnectionFactory.OpenConnection();
+        using var lockCmd = lockConn.CreateCommand();
+        lockCmd.CommandText = "BEGIN EXCLUSIVE;";
+        lockCmd.ExecuteNonQuery();
+
+        try
+        {
+            Assert.Equal(ErrorCodes.DatabaseLocked, clientSvc.CreateClient(new CreateClientRequest { FullName = "Blocked Client" }).Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.DatabaseLocked, projectSvc.CreateProject(new CreateProjectRequest { ClientId = seedClient.Id, Title = "Blocked Project" }).Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.DatabaseLocked, invoiceSvc.CreateInvoice(new CreateInvoiceRequest
+            {
+                ClientId = seedClient.Id,
+                IssueDate = new DateOnly(2026, 6, 15),
+                DueDate = new DateOnly(2026, 6, 30),
+                Status = CreateInvoiceStatus.Draft,
+                Items = [new InvoiceItemInput { Description = "Blocked Item", Quantity = 1, UnitPrice = 100m }]
+            }).Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.DatabaseLocked, dashSvc.GetSummary().Error!.ErrorCode);
+        }
+        finally
+        {
+            using var rollbackCmd = lockConn.CreateCommand();
+            rollbackCmd.CommandText = "ROLLBACK;";
+            rollbackCmd.ExecuteNonQuery();
+        }
     }
 }
