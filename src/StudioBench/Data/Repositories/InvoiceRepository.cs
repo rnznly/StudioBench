@@ -847,11 +847,13 @@ public sealed class InvoiceRepository
         string? projectTitle) =>
         new()
         {
+            SchemaVersion = 1,
             StudioName = studio.StudioName,
             OwnerName = studio.OwnerName,
             StudioEmail = studio.Email,
             StudioPhone = studio.Phone,
             LogoPath = studio.LogoPath,
+            LogoBytesBase64 = TryEncodeLogoBase64(studio.LogoPath),
             PaymentInstructions = studio.PaymentInstructions,
             ClientName = client.FullName,
             ClientCompany = client.CompanyName,
@@ -859,6 +861,37 @@ public sealed class InvoiceRepository
             ClientPhone = client.Phone,
             ProjectTitle = projectTitle
         };
+
+    private static string? TryEncodeLogoBase64(string? logoPath)
+    {
+        if (string.IsNullOrWhiteSpace(logoPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!File.Exists(logoPath))
+            {
+                return null;
+            }
+
+            var bytes = File.ReadAllBytes(logoPath);
+            if (bytes.Length == 0)
+            {
+                return null;
+            }
+
+            using var ms = new MemoryStream(bytes);
+            using var _ = System.Drawing.Image.FromStream(ms);
+            return Convert.ToBase64String(bytes);
+        }
+        catch
+        {
+            // Missing or corrupt logo files must never block invoice issuance.
+            return null;
+        }
+    }
 
     private static InvoiceWriteOutcome FailOutcome(
         bool invoiceNotFound = false,

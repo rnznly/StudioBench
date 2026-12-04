@@ -45,13 +45,13 @@
   - Backend, QA & Documentation: `Efren Pongase` (`@tuboa2`) — (Pending)
 
 ## Gate B — Stage 1 Implementation Exit Gate Checklist (P2A / P2B / P2C / Phase 3)
-- [ ] Frozen P2A solution (`StudioBench.sln`, `Models/`, `Contracts/`) reconciled to `1.0.3-stage1` and passing `dotnet build` / `dotnet test`
-- [ ] Embedded SQLite `Data/schema.sql` (`8` tables + `7` indexes, without `PRAGMA user_version`) and first-launch `%LocalAppData%\StudioBench\studio.db` initialization (`DatabaseInitializer.Initialize()` setting `PRAGMA user_version = 1` + `'001_InitialSchema'`) verified
-- [ ] Stage 1 services (`IDashboardService`, `IStudioService`, `IClientService`, `IProjectService`, `IInvoiceService`, `IPdfExportService`), WinForms UI views ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]), and QuestPDF A4 exports verified across unit and integration tests
-- [ ] Gate B Stage 1 Implementation sign-off completed:
-  - Project Lead, Frontend & Backend: `Reenznly` (`@rnznly`) — (Pending)
-  - Backend: `Sam Hambunan` (`@SamHambunan`) — (Pending)
-  - Backend, QA & Documentation: `Efren Pongase` (`@tuboa2`) — (Pending)
+- [x] Frozen P2A solution (`StudioBench.sln`, `Models/`, `Contracts/`) reconciled to `1.0.3-stage1` and passing `dotnet build` / `dotnet test`
+- [x] Embedded SQLite `Data/schema.sql` (`8` tables + `7` indexes, without `PRAGMA user_version`) and first-launch `%LocalAppData%\StudioBench\studio.db` initialization (`DatabaseInitializer.Initialize()` setting `PRAGMA user_version = 1` + `'001_InitialSchema'`) verified
+- [x] Stage 1 services (`IDashboardService`, `IStudioService`, `IClientService`, `IProjectService`, `IInvoiceService`, `IPdfExportService`), WinForms UI views ([[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]), and QuestPDF A4 exports verified across unit and integration tests (`Phase3QaAuditTests.cs` & [[Docs/testing-and-qa-stage-2|testing-and-qa-stage-2.md]])
+- [ ] Gate B Stage 1 Implementation sign-off completed *(QA verified by `@tuboa2` in `P3C`; PR review pending)*:
+  - Project Lead, Frontend & Backend: `Reenznly` (`@rnznly`) — (Pending PR Review)
+  - Backend: `Sam Hambunan` (`@SamHambunan`) — (Pending PR Review)
+  - Backend, QA & Documentation: `Efren Pongase` (`@tuboa2`) — Verified via `P3C` (`feat/p3c-phase3-qa`)
 
 ## Related Documents
 - **Index:** [[StudioBench Index|StudioBench Index]]

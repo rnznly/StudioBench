@@ -138,12 +138,8 @@ public sealed class ProjectsView : UserControl, IThemeableView
         _newProjectButton.Location = new Point(Math.Max(640, _toolbarPanel.Width - _newProjectButton.Width), 14);
         _newProjectButton.Click += (_, _) => OpenNewProjectModal();
 
-        _toolbarPanel.SizeChanged += (_, _) =>
-        {
-            var ctaX = Math.Max(480, _toolbarPanel.Width - _newProjectButton.Width);
-            _newProjectButton.Location = new Point(ctaX, 14);
-            _filterBar.Size = new Size(Math.Max(260, ctaX - 16), 56);
-        };
+        _toolbarPanel.SizeChanged += (_, _) => LayoutToolbar();
+        LayoutToolbar();
 
         _toolbarPanel.Controls.Add(_filterBar);
         _toolbarPanel.Controls.Add(_newProjectButton);
@@ -318,6 +314,7 @@ public sealed class ProjectsView : UserControl, IThemeableView
         }
 
         _newProjectButton.ApplyTheme(palette, typography);
+        LayoutToolbar();
         _bannerLabel.Font = typography.MicroLabel;
         _bannerLabel.ForeColor = palette.Ink;
         _bannerLabel.BackColor = palette.Gray50;
@@ -424,6 +421,21 @@ public sealed class ProjectsView : UserControl, IThemeableView
         _filterButtons[key] = pill;
         _filterBar.Controls.Add(pill);
         UpdateFilterPillSelectionStates();
+    }
+
+    private void LayoutToolbar()
+    {
+        var ctaX = Math.Max(180, _toolbarPanel.Width - _newProjectButton.Width);
+        _newProjectButton.Location = new Point(ctaX, 14);
+        var filterWidth = Math.Max(160, ctaX - 16);
+        _filterBar.MaximumSize = new Size(filterWidth, 0);
+        var preferred = _filterBar.GetPreferredSize(new Size(filterWidth, 0));
+        _filterBar.Size = new Size(filterWidth, Math.Max(34, preferred.Height));
+        var targetHeight = Math.Max(64, _filterBar.Bottom + 8);
+        if (_toolbarPanel.Height != targetHeight)
+        {
+            _toolbarPanel.Height = targetHeight;
+        }
     }
 
     private void UpdateFilterPillSelectionStates()
@@ -1210,6 +1222,8 @@ public sealed class ProjectsView : UserControl, IThemeableView
             _label = label;
             _onClick = onClick;
             Text = label;
+            AccessibleName = $"{label} filter";
+            AccessibleDescription = $"Filter projects by {label}";
             AutoSize = false;
             Height = 26;
             Width = Math.Max(54, (label.Length * 7) + 22);
@@ -1236,7 +1250,31 @@ public sealed class ProjectsView : UserControl, IThemeableView
             _palette = palette;
             _typography = typography;
             Font = _selected ? typography.MicroLabelBold : typography.MicroLabel;
+            UpdatePillDimensions(typography);
             Invalidate();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        private void UpdatePillDimensions(TypographyRegistry typography)
+        {
+            var measured = TextRenderer.MeasureText(
+                _label.ToUpperInvariant(),
+                typography.MicroLabelBold,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            Width = Math.Max(54, measured.Width + 24);
+            Height = Math.Max(26, measured.Height + 12);
         }
 
         protected override void OnMouseEnter(EventArgs e)

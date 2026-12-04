@@ -14,6 +14,9 @@ internal sealed class IssuedInvoicePresentation
         PropertyNameCaseInsensitive = true
     };
 
+    [JsonPropertyName("schemaVersion")]
+    public int SchemaVersion { get; set; } = 1;
+
     [JsonPropertyName("studioName")]
     public string StudioName { get; set; } = string.Empty;
 
@@ -28,6 +31,9 @@ internal sealed class IssuedInvoicePresentation
 
     [JsonPropertyName("logoPath")]
     public string? LogoPath { get; set; }
+
+    [JsonPropertyName("logoBytesBase64")]
+    public string? LogoBytesBase64 { get; set; }
 
     [JsonPropertyName("paymentInstructions")]
     public string? PaymentInstructions { get; set; }
