@@ -1,0 +1,45 @@
+using StudioBench.Models;
+
+namespace StudioBench.Services.Validation;
+
+/// <summary>
+/// Trims required and optional user inputs prior to validation and SQLite persistence.
+/// </summary>
+public static class InputSanitizer
+{
+    public static string TrimRequired(string? value) =>
+        value?.Trim() ?? string.Empty;
+
+    public static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public static UpdateStudioProfileRequest Sanitize(UpdateStudioProfileRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new UpdateStudioProfileRequest
+        {
+            StudioName = TrimRequired(request.StudioName),
+            OwnerName = TrimRequired(request.OwnerName),
+            Email = TrimOrNull(request.Email),
+            Phone = TrimOrNull(request.Phone),
+            LogoPath = TrimOrNull(request.LogoPath),
+            PaymentInstructions = TrimOrNull(request.PaymentInstructions),
+            CurrencySymbol = TrimRequired(request.CurrencySymbol)
+        };
+    }
+
+    public static CreateClientRequest Sanitize(CreateClientRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new CreateClientRequest
+        {
+            FullName = TrimRequired(request.FullName),
+            CompanyName = TrimOrNull(request.CompanyName),
+            Email = TrimOrNull(request.Email),
+            Phone = TrimOrNull(request.Phone),
+            Notes = TrimOrNull(request.Notes)
+        };
+    }
+}
