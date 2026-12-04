@@ -221,6 +221,8 @@ public sealed class MainShellAndViewsTests
         var clientService = workspace.CreateClientService();
         var dashboardService = workspace.CreateDashboardService();
         var projectService = workspace.CreateProjectService();
+        var invoiceService = workspace.CreateInvoiceService();
+        var pdfExportService = workspace.CreatePdfExportService();
         var bootstrapService = new AppBootstrapService(workspace.RootDirectory, eventBus: workspace.EventBus, isP2BBackendWired: true);
 
         using var shell = new MainShellForm(
@@ -232,7 +234,10 @@ public sealed class MainShellAndViewsTests
             workspace.Logger,
             themeManager,
             Path.Combine(workspace.RootDirectory, "assets"),
-            projectService: projectService);
+            projectService: projectService,
+            invoiceService: invoiceService,
+            pdfExportService: pdfExportService,
+            dateProvider: workspace.DateProvider);
 
         var dashboard = shell.DashboardViewInstance;
         Assert.Equal(0, dashboard.CurrentSummary.ActiveProjectsCount);
@@ -255,7 +260,7 @@ public sealed class MainShellAndViewsTests
         shell.TryNavigateTo("dashboard");
         dashboard.TriggerKpiDrillDownForTest("OverdueOnly");
         Assert.Equal("invoices", shell.ActiveViewKey);
-        Assert.Equal("OverdueOnly", shell.InvoicesPlaceholderInstance.ActivePreset);
+        Assert.Equal("OverdueOnly", shell.InvoicesViewInstance.ActivePreset);
     }
 
     private static void CreateSamplePng(string path)

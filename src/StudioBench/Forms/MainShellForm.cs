@@ -22,8 +22,11 @@ public sealed class MainShellForm : Form
     private readonly IStudioService _studioService;
     private readonly IClientService _clientService;
     private readonly IProjectService _projectService;
+    private readonly IInvoiceService _invoiceService;
+    private readonly IPdfExportService _pdfExportService;
     private readonly IDashboardService _dashboardService;
     private readonly IAppBootstrapService _bootstrapService;
+    private readonly IDateProvider _dateProvider;
     private readonly IEventBus _eventBus;
     private readonly IAppLogger _logger;
     private readonly ThemeManager _themeManager;
@@ -58,7 +61,7 @@ public sealed class MainShellForm : Form
     private readonly DashboardView _dashboardView;
     private readonly ClientsView _clientsView;
     private readonly ProjectsView _projectsView;
-    private readonly Phase3PlaceholderView _invoicesView;
+    private readonly InvoicesView _invoicesView;
     private readonly SettingsView _settingsView;
 
     private readonly Dictionary<string, (UserControl View, NavItemButton Nav)> _routes;
@@ -95,7 +98,10 @@ public sealed class MainShellForm : Form
         ThemeManager? themeManager = null,
         string? assetsDirectory = null,
         Func<DialogResult>? dirtyPromptOverride = null,
-        IProjectService? projectService = null)
+        IProjectService? projectService = null,
+        IInvoiceService? invoiceService = null,
+        IPdfExportService? pdfExportService = null,
+        IDateProvider? dateProvider = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -107,8 +113,11 @@ public sealed class MainShellForm : Form
         _studioService = studioService;
         _clientService = clientService;
         _projectService = projectService ?? new FallbackProjectService();
+        _invoiceService = invoiceService ?? new FallbackInvoiceService();
+        _pdfExportService = pdfExportService ?? new FallbackPdfExportService();
         _dashboardService = dashboardService;
         _bootstrapService = bootstrapService;
+        _dateProvider = dateProvider ?? new SystemDateProvider();
         _eventBus = eventBus;
         _logger = logger;
         _ownsThemeManager = themeManager is null;
@@ -218,13 +227,10 @@ public sealed class MainShellForm : Form
         _contentHost.Dock = DockStyle.Fill;
         _contentHost.AutoScroll = true;
 
-        _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus);
-        _clientsView = new ClientsView(_clientService, _eventBus);
+        _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus, _invoiceService);
+        _clientsView = new ClientsView(_clientService, _eventBus, _studioService);
         _projectsView = new ProjectsView(_projectService, _clientService, _studioService, _eventBus);
-        _invoicesView = new Phase3PlaceholderView(
-            "invoices",
-            "01 — ledger",
-            "Invoice line-item builders, draft editing, partial/full payments, overdue sync, and QuestPDF A4 exports are implemented in Phase 3.");
+        _invoicesView = new InvoicesView(_invoiceService, _pdfExportService, _clientService, _projectService, _eventBus, _dateProvider, _studioService);
         _settingsView = new SettingsView(_studioService, _bootstrapService, _eventBus, _themeManager, _logger, assetsDirectory);
 
         _dashboardView.DrillDownRequested += (_, target) => TryNavigateTo(target.ViewKey, target.Preset);
@@ -240,6 +246,13 @@ public sealed class MainShellForm : Form
             if (TryNavigateTo("projects"))
             {
                 _projectsView.OpenNewProjectModal();
+            }
+        };
+        _dashboardView.QuickAddInvoiceRequested += (_, _) =>
+        {
+            if (TryNavigateTo("invoices"))
+            {
+                _invoicesView.OpenNewInvoiceModal();
             }
         };
 
@@ -262,7 +275,7 @@ public sealed class MainShellForm : Form
         Controls.Add(_sidebarPanel);
 
         _themeManager.ThemeChanged += OnThemeChanged;
-        _profileSubscription = _eventBus.Subscribe(DomainEventTypes.StudioProfileUpdated, OnProfileUpdatedEvent);
+        _profileSubscription = _eventBus.SubscribeAll(OnWorkspaceEventReceived);
 
         RefreshStudioIdentity();
         ApplyCurrentTheme();
@@ -287,7 +300,7 @@ public sealed class MainShellForm : Form
 
     internal ProjectsView ProjectsViewInstance => _projectsView;
 
-    internal Phase3PlaceholderView InvoicesPlaceholderInstance => _invoicesView;
+    internal InvoicesView InvoicesViewInstance => _invoicesView;
 
     internal string StudioHeaderTitle => _studioDisplayName;
 
@@ -476,6 +489,7 @@ public sealed class MainShellForm : Form
         }
         else if (string.Equals(viewKey, "invoices", StringComparison.OrdinalIgnoreCase))
         {
+            _invoicesView.RefreshInvoices();
             _invoicesView.SetPresetFilter(preset);
         }
         else if (string.Equals(viewKey, "dashboard", StringComparison.OrdinalIgnoreCase))
@@ -572,6 +586,7 @@ public sealed class MainShellForm : Form
 
         _dashboardView.SetReducedMotion(_themeManager.ReducedMotion);
         _projectsView.SetReducedMotion(_themeManager.ReducedMotion);
+        _invoicesView.SetReducedMotion(_themeManager.ReducedMotion);
         _sidebarPanel.Invalidate();
         _studioLogoBox.Invalidate();
     }
@@ -620,9 +635,31 @@ public sealed class MainShellForm : Form
         ApplyCurrentTheme();
     }
 
-    private void OnProfileUpdatedEvent(DomainEventEnvelope _)
+    private void ReloadWorkspaceAfterRestore()
+    {
+        RefreshStudioIdentity();
+        _dashboardView.RefreshData();
+        _clientsView.RefreshClients();
+        _projectsView.RefreshProjects();
+        _invoicesView.RefreshInvoices();
+        _settingsView.LoadFromBackend();
+    }
+
+    private void OnWorkspaceEventReceived(DomainEventEnvelope envelope)
     {
         if (IsDisposed)
+        {
+            return;
+        }
+
+        Action? action = envelope.EventType switch
+        {
+            DomainEventTypes.StudioProfileUpdated => RefreshStudioIdentity,
+            DomainEventTypes.StudioDatabaseRestored => ReloadWorkspaceAfterRestore,
+            _ => null
+        };
+
+        if (action is null)
         {
             return;
         }
@@ -631,7 +668,7 @@ public sealed class MainShellForm : Form
         {
             try
             {
-                BeginInvoke(RefreshStudioIdentity);
+                BeginInvoke(action);
             }
             catch (ObjectDisposedException)
             {
@@ -642,7 +679,7 @@ public sealed class MainShellForm : Form
             return;
         }
 
-        RefreshStudioIdentity();
+        action();
     }
 
     private void OnSidebarPaint(object? sender, PaintEventArgs e)
@@ -820,6 +857,7 @@ public sealed class MainShellForm : Form
         public ServiceResult<StudioProfile> GetProfile() => ServiceResult<StudioProfile>.Ok(new StudioProfile { StudioName = "My Creative Studio" });
         public ServiceResult<StudioProfile> UpdateProfile(UpdateStudioProfileRequest request) => ServiceResult<StudioProfile>.Ok(new StudioProfile());
         public ServiceResult<ExportResult> ExportBackup(string destinationPath) => ServiceResult<ExportResult>.Ok(new ExportResult());
+        public ServiceResult<SystemHealth> RestoreDatabaseBackup(string sourceBackupPath) => ServiceResult<SystemHealth>.Ok(new SystemHealth());
     }
 
     private sealed class FallbackClientService : IClientService
@@ -827,7 +865,9 @@ public sealed class MainShellForm : Form
         public ServiceResult<IReadOnlyList<Client>> ListClients(string? search = null, bool includeArchived = false) =>
             ServiceResult<IReadOnlyList<Client>>.Ok(Array.Empty<Client>());
         public ServiceResult<Client> CreateClient(CreateClientRequest request) => ServiceResult<Client>.Ok(new Client());
+        public ServiceResult<Client> GetClientById(int clientId) => ServiceResult<Client>.Fail(ErrorCodes.NotFound, "Not found.");
         public ServiceResult<Client> UpdateClient(int clientId, CreateClientRequest request) => ServiceResult<Client>.Ok(new Client());
+        public ServiceResult<ClientFinancialSummary> GetClientSummary(int clientId) => ServiceResult<ClientFinancialSummary>.Fail(ErrorCodes.NotFound, "Not found.");
         public ServiceResult<Client> ArchiveClient(int clientId) => ServiceResult<Client>.Ok(new Client());
         public ServiceResult<Client> UnarchiveClient(int clientId) => ServiceResult<Client>.Ok(new Client());
     }
@@ -851,5 +891,26 @@ public sealed class MainShellForm : Form
         public ServiceResult<Deliverable> AddDeliverable(int projectId, string title) => ServiceResult<Deliverable>.Ok(new Deliverable());
         public ServiceResult<Deliverable> ToggleDeliverable(int deliverableId, bool isCompleted) => ServiceResult<Deliverable>.Ok(new Deliverable());
         public ServiceResult DeleteDeliverable(int deliverableId) => ServiceResult.Ok();
+    }
+
+    private sealed class FallbackInvoiceService : IInvoiceService
+    {
+        public ServiceResult<IReadOnlyList<Invoice>> ListInvoices(InvoiceStatus? status = null, int? clientId = null) =>
+            ServiceResult<IReadOnlyList<Invoice>>.Ok(Array.Empty<Invoice>());
+        public ServiceResult<Invoice> CreateInvoice(CreateInvoiceRequest request) => ServiceResult<Invoice>.Ok(new Invoice());
+        public ServiceResult<Invoice> GetInvoiceById(int invoiceId) => ServiceResult<Invoice>.Fail(ErrorCodes.NotFound, "Not found.");
+        public ServiceResult<Invoice> UpdateDraftInvoice(int invoiceId, CreateInvoiceRequest request) => ServiceResult<Invoice>.Ok(new Invoice());
+        public ServiceResult<Invoice> IssueInvoice(int invoiceId) => ServiceResult<Invoice>.Ok(new Invoice());
+        public ServiceResult<Invoice> VoidInvoice(int invoiceId, string? reason = null) => ServiceResult<Invoice>.Ok(new Invoice());
+        public ServiceResult<IReadOnlyList<Payment>> ListInvoicePayments(int invoiceId) =>
+            ServiceResult<IReadOnlyList<Payment>>.Ok(Array.Empty<Payment>());
+        public ServiceResult<Invoice> RecordPayment(int invoiceId, RecordPaymentRequest request) => ServiceResult<Invoice>.Ok(new Invoice());
+        public ServiceResult<int> RefreshOverdueStatuses() => ServiceResult<int>.Ok(0);
+    }
+
+    private sealed class FallbackPdfExportService : IPdfExportService
+    {
+        public ServiceResult<ExportResult> ExportInvoicePdf(int invoiceId, string outputPath) =>
+            ServiceResult<ExportResult>.Ok(new ExportResult { OutputPath = outputPath });
     }
 }

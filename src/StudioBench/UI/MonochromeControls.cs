@@ -477,6 +477,7 @@ public enum StatusBadgeVariant
     ClientActive,
     ClientArchived,
     CriticalAlert,
+    InvoiceVoid,
     Neutral
 }
 
@@ -556,6 +557,7 @@ public sealed class StatusPillLabel : Control
             StatusBadgeVariant.ClientActive => (_palette.Background, _palette.ControlBorder, _palette.Ink, 1f),
             StatusBadgeVariant.ClientArchived => (_palette.Gray50, _palette.Gray200, _palette.TextMuted, 1f),
             StatusBadgeVariant.CriticalAlert => (_palette.Background, _palette.Ink, _palette.Ink, 2f),
+            StatusBadgeVariant.InvoiceVoid => (_palette.Background, _palette.Gray200, _palette.TextMuted, 1f),
             _ => (_palette.Background, _palette.Gray200, _palette.TextMuted, 1f)
         };
 
@@ -577,13 +579,28 @@ public sealed class StatusPillLabel : Control
             textRect = new Rectangle(16, 0, Math.Max(1, Width - 20), Height);
         }
 
-        TextRenderer.DrawText(
-            g,
-            Text.ToUpperInvariant(),
-            Font,
-            textRect,
-            textColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        Font? strikeFont = null;
+        var drawFont = Font;
+        if (_variant == StatusBadgeVariant.InvoiceVoid && Font is not null)
+        {
+            strikeFont = new Font(Font, Font.Style | FontStyle.Strikeout);
+            drawFont = strikeFont;
+        }
+
+        try
+        {
+            TextRenderer.DrawText(
+                g,
+                Text.ToUpperInvariant(),
+                drawFont,
+                textRect,
+                textColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+        finally
+        {
+            strikeFont?.Dispose();
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -664,5 +681,118 @@ public static class HairlineGridStyler
             {
             }
         }
+    }
+}
+
+/// <summary>
+/// Compact monochrome toggle pill button for multi-status filtering in workspace views.
+/// </summary>
+public sealed class MonochromeFilterPill : Button
+{
+    private readonly string _label;
+    private readonly Action _onClick;
+    private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
+    private TypographyRegistry? _typography;
+    private bool _selected;
+    private bool _hovered;
+
+    public MonochromeFilterPill(string label, Action onClick)
+    {
+        _label = label;
+        _onClick = onClick;
+        Text = label;
+        AccessibleName = $"{label} filter";
+        AutoSize = false;
+        Height = 26;
+        Width = Math.Max(54, (label.Length * 7) + 22);
+        Margin = new Padding(0, 0, 6, 4);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+        UseVisualStyleBackColor = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    public void SetSelected(bool selected)
+    {
+        _selected = selected;
+        AccessibleDescription = _selected ? "Selected filter" : "Filter option";
+        if (_typography is not null)
+        {
+            Font = _selected ? _typography.MicroLabelBold : _typography.MicroLabel;
+            UpdatePillDimensions(_typography);
+        }
+        Invalidate();
+    }
+
+    public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
+    {
+        _palette = palette;
+        _typography = typography;
+        Font = _selected ? typography.MicroLabelBold : typography.MicroLabel;
+        UpdatePillDimensions(typography);
+        Invalidate();
+    }
+
+    private void UpdatePillDimensions(TypographyRegistry typography)
+    {
+        var measured = TextRenderer.MeasureText(
+            _label,
+            typography.MicroLabelBold,
+            new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        Width = Math.Max(54, measured.Width + 24);
+        Height = Math.Max(26, typography.MicroLabelBold.Height + 12);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnGotFocus(e);
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        Invalidate();
+        base.OnLostFocus(e);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hovered = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hovered = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        _onClick();
+        base.OnClick(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var g = pevent.Graphics;
+        g.Clear(Parent?.BackColor ?? _palette.Background);
+
+        var fill = _selected ? _palette.Gray100 : (_hovered ? _palette.Gray50 : _palette.Background);
+        var border = _selected || Focused ? _palette.Ink : _palette.ControlBorder;
+        var fg = _selected || _hovered ? _palette.Ink : _palette.TextMuted;
+        RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, 1f);
+
+        TextRenderer.DrawText(
+            g,
+            _label,
+            Font,
+            ClientRectangle,
+            fg,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 }

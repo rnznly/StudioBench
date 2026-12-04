@@ -67,6 +67,24 @@ internal sealed class TestWorkspace : IDisposable
             DateProvider,
             Logger);
 
+    public InvoiceService CreateInvoiceService() =>
+        new(
+            new InvoiceRepository(ConnectionFactory, DateProvider),
+            new PaymentRepository(ConnectionFactory),
+            EventBus,
+            DateProvider,
+            Logger);
+
+    public PdfExportService CreatePdfExportService() =>
+        new(
+            new InvoiceRepository(ConnectionFactory, DateProvider),
+            EventBus,
+            DateProvider,
+            Logger);
+
+    public DatabaseHealthService CreateDatabaseHealthService() =>
+        new(ConnectionFactory, Logger);
+
     public void Dispose()
     {
         _subscription.Dispose();

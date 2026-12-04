@@ -1,3 +1,4 @@
+using System.Data;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,7 +16,15 @@ public sealed class SqliteConnectionFactory
     public const int DefaultBusyTimeoutMs = 5000;
     public const int DefaultCommandTimeoutSeconds = 5;
 
+    private readonly int _busyTimeoutMs;
+    private readonly int _commandTimeoutSeconds;
+
     public SqliteConnectionFactory(string? databasePath = null)
+        : this(databasePath, DefaultBusyTimeoutMs, DefaultCommandTimeoutSeconds)
+    {
+    }
+
+    internal SqliteConnectionFactory(string? databasePath, int busyTimeoutMs, int commandTimeoutSeconds)
     {
         var defaultPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -24,6 +33,8 @@ public sealed class SqliteConnectionFactory
 
         DatabasePath = Path.GetFullPath(
             string.IsNullOrWhiteSpace(databasePath) ? defaultPath : databasePath);
+        _busyTimeoutMs = Math.Max(1, busyTimeoutMs);
+        _commandTimeoutSeconds = Math.Max(1, commandTimeoutSeconds);
     }
 
     public string DatabasePath { get; }
@@ -44,14 +55,14 @@ public sealed class SqliteConnectionFactory
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Pooling = false,
-            DefaultTimeout = DefaultCommandTimeoutSeconds
+            DefaultTimeout = _commandTimeoutSeconds
         };
 
         var connection = new SqliteConnection(builder.ConnectionString);
         try
         {
             connection.Open();
-            ApplyConnectionPragmas(connection);
+            ApplyConnectionPragmas(connection, _busyTimeoutMs, _commandTimeoutSeconds);
             return connection;
         }
         catch
@@ -68,14 +79,14 @@ public sealed class SqliteConnectionFactory
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadOnly,
             Pooling = false,
-            DefaultTimeout = DefaultCommandTimeoutSeconds
+            DefaultTimeout = _commandTimeoutSeconds
         };
 
         var connection = new SqliteConnection(builder.ConnectionString);
         try
         {
             connection.Open();
-            ApplyConnectionPragmas(connection);
+            ApplyConnectionPragmas(connection, _busyTimeoutMs, _commandTimeoutSeconds);
             return connection;
         }
         catch
@@ -182,11 +193,20 @@ public sealed class SqliteConnectionFactory
         return false;
     }
 
-    internal static void ApplyConnectionPragmas(SqliteConnection connection)
+    internal static SqliteTransaction BeginImmediateTransaction(SqliteConnection connection) =>
+        connection.BeginTransaction(IsolationLevel.Serializable, deferred: false);
+
+    internal static bool IsBusyOrLocked(SqliteException ex) =>
+        ex.SqliteErrorCode is 5 or 6;
+
+    internal static void ApplyConnectionPragmas(
+        SqliteConnection connection,
+        int busyTimeoutMs = DefaultBusyTimeoutMs,
+        int commandTimeoutSeconds = DefaultCommandTimeoutSeconds)
     {
         using var cmd = connection.CreateCommand();
-        cmd.CommandTimeout = DefaultCommandTimeoutSeconds;
-        cmd.CommandText = $"PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {DefaultBusyTimeoutMs};";
+        cmd.CommandTimeout = commandTimeoutSeconds;
+        cmd.CommandText = $"PRAGMA foreign_keys = ON; PRAGMA busy_timeout = {busyTimeoutMs};";
         cmd.ExecuteNonQuery();
     }
 

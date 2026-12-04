@@ -2,19 +2,25 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using StudioBench.Contracts;
+using StudioBench.Models;
 
 namespace StudioBench.Services;
 
 /// <summary>
-/// Thread-safe local diagnostic file logger writing sanitized entries to <c>app.log</c>.
+/// Thread-safe local diagnostic file logger writing sanitized entries to <c>app.log</c>
+/// and optionally publishing non-recursive <c>system.error.logged</c> operational events.
 /// </summary>
 public sealed partial class AppLogger : IAppLogger
 {
+    [ThreadStatic]
+    private static bool _isPublishingErrorEvent;
+
     private readonly string _logFilePath;
     private readonly IDateProvider _dateProvider;
     private readonly object _sync = new();
+    private IEventBus? _eventBus;
 
-    public AppLogger(string? logFilePath = null, IDateProvider? dateProvider = null)
+    public AppLogger(string? logFilePath = null, IDateProvider? dateProvider = null, IEventBus? eventBus = null)
     {
         var defaultPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -24,15 +30,61 @@ public sealed partial class AppLogger : IAppLogger
         _logFilePath = Path.GetFullPath(
             string.IsNullOrWhiteSpace(logFilePath) ? defaultPath : logFilePath);
         _dateProvider = dateProvider ?? new SystemDateProvider();
+        _eventBus = eventBus;
     }
 
     public string LogFilePath => _logFilePath;
+
+    public void AttachEventBus(IEventBus eventBus) =>
+        _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
 
     public void LogInfo(string message) => WriteEntry("INFO", message, null);
 
     public void LogWarning(string message) => WriteEntry("WARN", message, null);
 
-    public void LogError(string message, Exception? exception = null) => WriteEntry("ERROR", message, exception);
+    public void LogError(string message, Exception? exception = null)
+    {
+        var sanitizedMessage = SanitizeText(message);
+        WriteEntry("ERROR", sanitizedMessage, exception);
+        PublishSystemErrorLogged(sanitizedMessage, exception);
+    }
+
+    private void PublishSystemErrorLogged(string sanitizedMessage, Exception? exception)
+    {
+        var bus = _eventBus;
+        if (bus is null || _isPublishingErrorEvent)
+        {
+            return;
+        }
+
+        _isPublishingErrorEvent = true;
+        try
+        {
+            bus.Publish(new DomainEventEnvelope
+            {
+                EventId = Guid.NewGuid(),
+                EventType = DomainEventTypes.SystemErrorLogged,
+                OccurredAt = _dateProvider.UtcNow,
+                Source = DomainEventSources.AppLogger,
+                Payload = new Dictionary<string, object?>
+                {
+                    ["logPath"] = _logFilePath,
+                    ["operation"] = "AppLogger.LogError",
+                    ["message"] = string.IsNullOrWhiteSpace(sanitizedMessage) ? "Unexpected runtime error." : sanitizedMessage,
+                    ["exceptionType"] = exception?.GetType().Name ?? "ApplicationError",
+                    ["errorCode"] = null
+                }
+            });
+        }
+        catch
+        {
+            // Prevent recursive logging loops if an event handler throws.
+        }
+        finally
+        {
+            _isPublishingErrorEvent = false;
+        }
+    }
 
     internal static string SanitizeText(string? text)
     {

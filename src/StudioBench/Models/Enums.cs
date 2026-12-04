@@ -22,7 +22,7 @@ public enum CreateInvoiceStatus
 }
 
 /// <summary>
-/// Canonical Stage 1 invoice lifecycle statuses (<c>Void</c> is added in Stage 2 / Phase 3).
+/// Canonical Stage 1 + Stage 2 invoice lifecycle statuses.
 /// </summary>
 public enum InvoiceStatus
 {
@@ -30,7 +30,8 @@ public enum InvoiceStatus
     Unpaid = 1,
     Partial = 2,
     Paid = 3,
-    Overdue = 4
+    Overdue = 4,
+    Void = 5
 }
 
 /// <summary>

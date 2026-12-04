@@ -69,6 +69,81 @@ public sealed class ClientRepository
         return GetByIdCore(conn, null, clientId);
     }
 
+    public ClientFinancialSummary? GetSummary(int clientId)
+    {
+        using var conn = _connectionFactory.OpenConnection();
+        var client = GetByIdCore(conn, null, clientId);
+        if (client is null)
+        {
+            return null;
+        }
+
+        int totalProjects;
+        using (var projCmd = conn.CreateCommand())
+        {
+            projCmd.CommandText = "SELECT COUNT(*) FROM Projects WHERE ClientId = @id;";
+            projCmd.Parameters.AddWithValue("@id", clientId);
+            totalProjects = Convert.ToInt32(projCmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        var paymentsByInvoice = new Dictionary<int, decimal>();
+        using (var payCmd = conn.CreateCommand())
+        {
+            payCmd.CommandText = @"
+                SELECT p.InvoiceId, p.AmountPaid
+                FROM Payments p
+                INNER JOIN Invoices i ON i.Id = p.InvoiceId
+                WHERE i.ClientId = @id
+                  AND i.Status NOT IN ('Draft', 'Void');";
+            payCmd.Parameters.AddWithValue("@id", clientId);
+            using var pr = payCmd.ExecuteReader();
+            while (pr.Read())
+            {
+                var invId = pr.GetInt32(0);
+                var amount = MoneyConverter.FromCents(pr.GetInt64(1));
+                paymentsByInvoice[invId] = MoneyConverter.RoundCurrency(
+                    paymentsByInvoice.GetValueOrDefault(invId) + amount);
+            }
+        }
+
+        var totalBilled = 0m;
+        var totalPaid = 0m;
+        var totalUnpaid = 0m;
+        using (var invCmd = conn.CreateCommand())
+        {
+            invCmd.CommandText = @"
+                SELECT Id, TotalAmount
+                FROM Invoices
+                WHERE ClientId = @id
+                  AND Status NOT IN ('Draft', 'Void');";
+            invCmd.Parameters.AddWithValue("@id", clientId);
+            using var ir = invCmd.ExecuteReader();
+            while (ir.Read())
+            {
+                var invId = ir.GetInt32(0);
+                var invTotal = MoneyConverter.FromCents(ir.GetInt64(1));
+                var invPaid = paymentsByInvoice.GetValueOrDefault(invId);
+                var invRemaining = MoneyConverter.RoundCurrency(Math.Max(0m, invTotal - invPaid));
+
+                totalBilled = MoneyConverter.RoundCurrency(totalBilled + invTotal);
+                totalPaid = MoneyConverter.RoundCurrency(totalPaid + invPaid);
+                totalUnpaid = MoneyConverter.RoundCurrency(totalUnpaid + invRemaining);
+            }
+        }
+
+        return new ClientFinancialSummary
+        {
+            ClientId = client.Id,
+            FullName = client.FullName,
+            CompanyName = client.CompanyName,
+            TotalProjectsCount = totalProjects,
+            ActiveProjectsCount = client.ActiveProjectsCount,
+            TotalBilledAmount = totalBilled,
+            TotalPaidAmount = totalPaid,
+            TotalUnpaidBalance = totalUnpaid
+        };
+    }
+
     public Client CreateClient(CreateClientRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);

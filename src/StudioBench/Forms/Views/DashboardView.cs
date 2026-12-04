@@ -15,6 +15,7 @@ public sealed class DashboardView : UserControl, IThemeableView
     private readonly IDashboardService _dashboardService;
     private readonly IStudioService _studioService;
     private readonly IEventBus _eventBus;
+    private readonly IInvoiceService? _invoiceService;
     private readonly IDisposable _subscription;
 
     private readonly Panel _headerPanel = new();
@@ -47,11 +48,13 @@ public sealed class DashboardView : UserControl, IThemeableView
     private bool _isCompactKpiGrid;
     private DashboardSummary _currentSummary = new();
     private string _currencySymbol = "₱";
+    private bool _isSyncingOverdue;
 
     public DashboardView(
         IDashboardService dashboardService,
         IStudioService studioService,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        IInvoiceService? invoiceService = null)
     {
         ArgumentNullException.ThrowIfNull(dashboardService);
         ArgumentNullException.ThrowIfNull(studioService);
@@ -60,6 +63,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         _dashboardService = dashboardService;
         _studioService = studioService;
         _eventBus = eventBus;
+        _invoiceService = invoiceService;
 
         DoubleBuffered = true;
         AutoScroll = true;
@@ -87,7 +91,7 @@ public sealed class DashboardView : UserControl, IThemeableView
         _quickAddInvoiceBtn.Size = new Size(108, 26);
         _quickAddClientBtn.Click += (_, _) => QuickAddClientRequested?.Invoke(this, EventArgs.Empty);
         _quickAddProjectBtn.Click += (_, _) => QuickAddProjectRequested?.Invoke(this, EventArgs.Empty);
-        _quickAddInvoiceBtn.Click += (_, _) => DrillDownRequested?.Invoke(this, ("invoices", null));
+        _quickAddInvoiceBtn.Click += (_, _) => QuickAddInvoiceRequested?.Invoke(this, EventArgs.Empty);
         quickBar.Controls.Add(_quickAddClientBtn);
         quickBar.Controls.Add(_quickAddProjectBtn);
         quickBar.Controls.Add(_quickAddInvoiceBtn);
@@ -172,6 +176,8 @@ public sealed class DashboardView : UserControl, IThemeableView
 
     public event EventHandler? QuickAddProjectRequested;
 
+    public event EventHandler? QuickAddInvoiceRequested;
+
     public bool HasUnsavedChanges => false;
 
     internal bool IsCompactKpiGrid => _isCompactKpiGrid;
@@ -218,6 +224,19 @@ public sealed class DashboardView : UserControl, IThemeableView
 
     public void RefreshData()
     {
+        if (_invoiceService is not null && !_isSyncingOverdue)
+        {
+            _isSyncingOverdue = true;
+            try
+            {
+                _ = _invoiceService.RefreshOverdueStatuses();
+            }
+            finally
+            {
+                _isSyncingOverdue = false;
+            }
+        }
+
         var profileResult = _studioService.GetProfile();
         if (profileResult.IsSuccess && profileResult.Data is not null && !string.IsNullOrWhiteSpace(profileResult.Data.CurrencySymbol))
         {
@@ -508,6 +527,7 @@ public sealed class DashboardView : UserControl, IThemeableView
 
         if (envelope.EventType is not (
             DomainEventTypes.StudioProfileUpdated or
+            DomainEventTypes.StudioDatabaseRestored or
             DomainEventTypes.SystemDatabaseInitialized or
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
@@ -522,6 +542,7 @@ public sealed class DashboardView : UserControl, IThemeableView
             DomainEventTypes.InvoiceRecordCreated or
             DomainEventTypes.InvoiceRecordUpdated or
             DomainEventTypes.InvoiceStatusIssued or
+            DomainEventTypes.InvoiceStatusVoided or
             DomainEventTypes.InvoiceStatusOverdueDetected or
             DomainEventTypes.InvoicePaymentRecorded or
             DomainEventTypes.InvoiceStatusPaidInFull))

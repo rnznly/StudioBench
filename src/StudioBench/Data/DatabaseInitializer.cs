@@ -78,6 +78,13 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
                 ErrorCodes.StorageIo,
                 "The local workspace database is currently busy.");
         }
+        catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
+        {
+            _logger?.LogError("SQLite database locked during database initialization.", ex);
+            return ServiceResult<DatabaseInitResult>.Fail(
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
+        }
         catch (SqliteException ex)
         {
             _logger?.LogError("SQLite error during database initialization.", ex);
@@ -256,7 +263,6 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
         {
             EventId = Guid.NewGuid(),
             EventType = DomainEventTypes.SystemDatabaseInitialized,
-            SchemaVersion = "1.0",
             OccurredAt = _dateProvider.UtcNow,
             Source = DomainEventSources.DatabaseInitializer,
             Payload = new Dictionary<string, object?>
@@ -278,7 +284,7 @@ public sealed class DatabaseInitializer : IDatabaseInitializer
         return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
     }
 
-    private static string ComputeSchemaChecksum(string schemaSql)
+    internal static string ComputeSchemaChecksum(string schemaSql)
     {
         var normalized = schemaSql.Replace("\r\n", "\n", StringComparison.Ordinal);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))).ToLowerInvariant();

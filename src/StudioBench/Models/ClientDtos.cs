@@ -39,3 +39,26 @@ public sealed class Client
 
     public DateTimeOffset CreatedAt { get; set; }
 }
+
+/// <summary>
+/// Stage 2 client project counts and invoice totals computed strictly in C# <see cref="decimal"/>
+/// (excluding <c>Draft</c> and <c>Void</c> invoices across all monetary metrics).
+/// </summary>
+public sealed class ClientFinancialSummary
+{
+    public int ClientId { get; set; }
+
+    public string FullName { get; set; } = string.Empty;
+
+    public string? CompanyName { get; set; }
+
+    public int TotalProjectsCount { get; set; }
+
+    public int ActiveProjectsCount { get; set; }
+
+    public decimal TotalBilledAmount { get; set; }
+
+    public decimal TotalPaidAmount { get; set; }
+
+    public decimal TotalUnpaidBalance { get; set; }
+}

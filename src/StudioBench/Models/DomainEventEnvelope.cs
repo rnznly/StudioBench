@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace StudioBench.Models;
 
 /// <summary>
-/// Canonical Stage 1 envelope for internal in-process <c>IEventBus</c> domain events.
+/// Canonical Stage 2 envelope for internal in-process <c>IEventBus</c> domain and operational events.
 /// </summary>
 public sealed class DomainEventEnvelope
 {
@@ -11,7 +11,7 @@ public sealed class DomainEventEnvelope
 
     public string EventType { get; set; } = string.Empty;
 
-    public string SchemaVersion { get; set; } = "1.0";
+    public string SchemaVersion { get; set; } = "2.0";
 
     public DateTimeOffset OccurredAt { get; set; }
 

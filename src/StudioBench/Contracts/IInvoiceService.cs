@@ -3,7 +3,7 @@ using StudioBench.Models;
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Stage 1 Invoice lifecycle, line-item calculation, and payment recording service contract.
+/// Stage 1 + Stage 2 Invoice lifecycle, line-item calculation, safe voiding, overdue sync, and payment service contract.
 /// </summary>
 public interface IInvoiceService
 {
@@ -11,9 +11,13 @@ public interface IInvoiceService
 
     ServiceResult<Invoice> CreateInvoice(CreateInvoiceRequest request);
 
+    ServiceResult<Invoice> GetInvoiceById(int invoiceId);
+
     ServiceResult<Invoice> UpdateDraftInvoice(int invoiceId, CreateInvoiceRequest request);
 
     ServiceResult<Invoice> IssueInvoice(int invoiceId);
+
+    ServiceResult<Invoice> VoidInvoice(int invoiceId, string? reason = null);
 
     ServiceResult<IReadOnlyList<Payment>> ListInvoicePayments(int invoiceId);
 
