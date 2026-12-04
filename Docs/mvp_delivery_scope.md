@@ -19,7 +19,7 @@
 - **Stage 4 Migrations & Release QA (`1.0.3-stage4`):** `MigrationService` / `SchemaMigrationRunner` (`SchemaMigrations` + `PRAGMA user_version;`, baseline `'001_InitialSchema'`), `DemoSeedService` (`SeedDemoWorkspace` + `POST /system/demo-data/clear` `ClearDemoWorkspace()` preserving `SchemaMigrations` & `StudioProfile Id = 1`), `ExportResult` unified across backup/PDF/CSV/diagnostics, install-time `ReleaseManifest` check, and `29`-case [[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]] suite
 
 ### Should Have (Optional Polish if Schedule Permits)
-- Interactive onboarding toggle in `SettingsView` to load/clear sample data via `DemoSeedService` (`SeedDemoWorkspace` / `ClearDemoWorkspace`)
+- Interactive onboarding toggle in `SettingsView` to enter or leave the clearly marked, isolated `demo.db` workspace and load/clear its sample data via `DemoSeedService` (`SeedDemoWorkspace` / `ClearDemoWorkspace`)
 - Extended project/client timeline summary filters inside Client detail drawer
 
 ### Out of Scope for v1.0.0 (Explicitly Deferred)
@@ -38,6 +38,8 @@
 | GitHub Repository & Releases | Unified `StudioBench` repository (`https://github.com/rnznly/StudioBench`) hosting `Docs/`, `Contracts/` (`Stage 1..4` + `Phase 2`), `StudioBench.sln`, `src/StudioBench/`, `tests/StudioBench.Tests/`, `.github/workflows/ci.yml`, `installer/`, and GitHub Releases (`v1.0.0`), with Phase 3/4 companion folders (`01-SRS/`–`05-User-Manual/`) under `Docs/` *(see Rubric Adaptation Note below)* |
 | Integrated Database + Zero Manual Setup | Embedded `Microsoft.Data.Sqlite` + `Data/schema.sql` (`8` tables) auto-initialized on first launch via `DatabaseInitializer` |
 | Single-Click Installer on GitHub Releases | Inno Setup `StudioBench-Setup-v1.0.0.exe` (`CloseApplications=yes`) bundling self-contained binaries uploaded to `StudioBench` GitHub Releases |
+
+> **Evaluator confirmation pending.** The archived template requires separate documentation and application repositories. Record the evaluator’s dated approval of a unified submission here. If the evaluator confirms the original requirement still applies, provide the two submission repositories before handoff. The current repository contains the team’s proposed mapping.
 
 > **Rubric Adaptation Note (Unified Repository vs. Two-Repo Template):** While the original proposal template assumed two separate repositories (`[ProjectName]-Docs` and `[ProjectName]-App`), the team consolidated all artifacts into the single unified `https://github.com/rnznly/StudioBench` repository (separating `Docs/`, `Contracts/`, `Original/`, `src/StudioBench/`, `tests/StudioBench.Tests/`, and `installer/` into clean top-level directories). This preserves full separation between documentation/contracts and application source while keeping Obsidian wikilinks, contract-to-code PR reviews, CI checks (`.github/workflows/ci.yml`), and GitHub Releases atomically traceable in one repository.
 

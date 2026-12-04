@@ -15,8 +15,8 @@
 | :--- | :--- | :--- | :--- |
 | `GET /system/migrations` | `listSchemaMigrations` | `IMigrationService.ListSchemaMigrations()` | Lists applied SQLite `PRAGMA user_version` migrations (`SchemaMigrations`, baseline `'001_InitialSchema'`) and pending count |
 | `POST /system/migrations/apply` | `applyPendingMigrations` | `IMigrationService.ApplyPendingMigrations()` | Creates pre-migration `.db` backup (when `pendingCount > 0`) and runs pending migrations transactionally via `MigrationService` / `SchemaMigrationRunner` |
-| `POST /system/demo-data/seed` | `seedDemoWorkspace` | `IDemoSeedService.SeedDemoWorkspace(request)` | Populates sample defense demo records safely via `DemoSeedService` (blocks non-empty DB unless `forceReset`; `forceReset: true` clears operational tables while preserving `SchemaMigrations` and `StudioProfile (Id = 1)`) |
-| `POST /system/demo-data/clear` | `clearDemoWorkspace` | `IDemoSeedService.ClearDemoWorkspace()` | Clears operational tables (`Payments`, `InvoiceItems`, `Invoices`, `Deliverables`, `Projects`, `Clients`) while preserving `SchemaMigrations` and singleton `StudioProfile (Id = 1)`; returns `ClearDemoResult` and emits `system.demo_data.cleared` |
+| `POST /system/demo-data/seed` | `seedDemoWorkspace` | `IDemoSeedService.SeedDemoWorkspace(request)` | Populates the dedicated demo database with sample records safely via `DemoSeedService` (targets demo.db only; blocks non-empty demo DB unless `forceReset`; `forceReset: true` clears operational rows in the isolated demo database while preserving `SchemaMigrations` and `StudioProfile (Id = 1)`) |
+| `POST /system/demo-data/clear` | `clearDemoWorkspace` | `IDemoSeedService.ClearDemoWorkspace()` | Clears operational rows in the isolated demo database (`Payments`, `InvoiceItems`, `Invoices`, `Deliverables`, `Projects`, `Clients`) while preserving `SchemaMigrations` and singleton `StudioProfile (Id = 1)`; returns `ClearDemoResult` and emits `system.demo_data.cleared` |
 | `GET /system/release/manifest` | `getReleaseManifest` | `IReleaseManifestService.GetReleaseManifest()` | Returns install-time `release-manifest.json` metadata (`installedAt`, version, `StudioBench-Setup-v*.exe` filename, tag, and CI-published `.sha256` checksum written by Inno Setup) |
 
 > **Stage 1–4 Unified Schema & Version Disambiguation:** Across Stages 1–4, `POST /studio/backup` (`exportDatabaseBackup`), `POST /invoices/{invoiceId}/export-pdf` (`exportInvoicePdf`), `POST /reports/revenue/export-csv` (`exportRevenueCsv`), and `POST /system/diagnostics/export` (`exportDiagnosticsBundle`) are unified on `ExportResult` (`outputPath`, `bytesWritten`, `rowCount`). Across this specification, integer `schemaVersion` (`minimum: 1` on `SystemHealth` and `AppVersionInfo`) and `currentSchemaVersion` (`minimum: 0` on `MigrationStatusResponse`) represent SQLite `PRAGMA user_version` (`8` total tables: `7` core + `SchemaMigrations`), distinct from `DomainEventEnvelope.schemaVersion` (`"4.0"` string in [[Contracts/Stage 4/events_schema_stage_4|events_schema_stage_4.md]]).
@@ -117,8 +117,8 @@ paths:
       operationId: seedDemoWorkspace
       summary: >
         Seed sample clients, projects, deliverables, invoices, and payments for defense demo.
-        Rejects non-empty operational tables with 409 ERR_WORKSPACE_NOT_EMPTY unless forceReset=true
-        (which clears operational tables while preserving SchemaMigrations and singleton StudioProfile Id=1).
+        Targets the dedicated demo.db connection. Rejects non-empty demo data with 409 ERR_WORKSPACE_NOT_EMPTY unless forceReset=true
+        (which clears operational rows in the isolated demo database while preserving SchemaMigrations and singleton StudioProfile Id=1).
       requestBody:
         required: true
         content:
@@ -146,11 +146,11 @@ paths:
       tags: [System]
       operationId: clearDemoWorkspace
       summary: >
-        Clear operational workspace records (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
-        while preserving SchemaMigrations and singleton StudioProfile (Id = 1); emits system.demo_data.cleared.
+        Clear demo.db sample records (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
+        in demo.db only, preserving its SchemaMigrations and singleton StudioProfile. Live studio.db stays untouched.
       responses:
         '200':
-          description: Operational workspace records cleared
+          description: Demo workspace records cleared
           content:
             application/json:
               schema:
@@ -220,6 +220,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExportRevenueCsvRequest'
+      description: >
+        Write to a unique temporary file in the destination directory. Flush and close it, then atomically replace or create the destination. Return success and publish the event only after placement. A failure or cancellation preserves any existing file and removes the temporary file.
       responses:
         '200':
           description: Revenue CSV exported successfully
@@ -269,6 +271,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateStudioProfileRequest'
+      description: >
+        Changing currencySymbol after the first project or invoice returns 409 ERR_INVALID_STATE_TRANSITION. Other profile edits remain available.
       responses:
         '200':
           description: Updated studio profile
@@ -276,6 +280,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StudioProfile'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -778,6 +784,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateInvoiceRequest'
+      description: >
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
       responses:
         '201':
           description: Invoice created
@@ -829,6 +837,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateInvoiceRequest'
+      description: >
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
       responses:
         '200':
           description: Draft invoice updated
@@ -976,6 +986,8 @@ paths:
               required: [outputPath]
               properties:
                 outputPath: { type: string, pattern: '\.(?:[pP][dD][fF])$' }
+      description: >
+        Write to a unique temporary file in the destination directory. Flush and close it, then atomically replace or create the destination. Return success and publish the event only after placement. A failure or cancellation preserves any existing file and removes the temporary file.
       responses:
         '200':
           description: PDF exported successfully
@@ -1010,7 +1022,7 @@ components:
         tableCount:
           type: integer
           minimum: 0
-          description: Total SQLite table count (8 expected when Healthy: 7 core tables + SchemaMigrations).
+          description: "Total SQLite table count (8 expected when Healthy: 7 core tables + SchemaMigrations)."
 
     AppVersionInfo:
       type: object
@@ -1067,9 +1079,9 @@ components:
       type: object
       required: [forceReset]
       description: >
-        Request payload for seeding sample defense demo records. When forceReset is true,
-        operational tables (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
-        are cleared before seeding while preserving SchemaMigrations and singleton StudioProfile (Id = 1).
+        Seed the isolated demo.db file, independently of the live workspace. When forceReset is true,
+        sample records (Payments, InvoiceItems, Invoices, Deliverables, Projects, Clients)
+        are cleared in one transaction before seeding while preserving SchemaMigrations and singleton StudioProfile (Id = 1).
       properties:
         forceReset: { type: boolean, default: false }
         includeOverdueSample: { type: boolean, default: true }
@@ -1087,7 +1099,7 @@ components:
       type: object
       required: [clientsDeleted, projectsDeleted, invoicesDeleted, paymentsDeleted]
       description: >
-        Summary of operational records deleted by IDemoSeedService.ClearDemoWorkspace().
+        Summary of demo.db sample records deleted by IDemoSeedService.ClearDemoWorkspace().
         Preserves SchemaMigrations and singleton StudioProfile (Id = 1).
       properties:
         clientsDeleted: { type: integer, minimum: 0 }
@@ -1305,7 +1317,7 @@ components:
           type: string
           enum: [Draft, Unpaid, Partial, Paid, Overdue, Void]
         voidReason: { type: string, maxLength: 200, nullable: true }
-        totalAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalAmount: { type: number, minimum: 0, maximum: 99999999999.99, multipleOf: 0.01 }
         amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
         remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }

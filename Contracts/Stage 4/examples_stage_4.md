@@ -25,7 +25,7 @@ Concrete Stage 4 JSON examples aligned with [[Contracts/Stage 4/openapi_stage_4|
     },
     {
       "version": 2,
-      "name": "002_add_void_invoice_status",
+      "name": "002_trim_legacy_client_names",
       "appliedAt": "2026-11-30T11:05:00Z",
       "checksum": "012e14a292fb5678cb94f5bca8ef16c8164deb7ba91b9abd44a328144783b2f0"
     }
@@ -108,7 +108,7 @@ Domain Event (`system.demo_data.cleared`):
 ```json
 {
   "errorCode": "ERR_WORKSPACE_NOT_EMPTY",
-  "message": "Cannot seed demo data because existing client or invoice records were found. Pass forceReset=true only on a test machine."
+  "message": "The demo workspace already contains records. Confirm reset to replace its sample data."
 }
 ```
 

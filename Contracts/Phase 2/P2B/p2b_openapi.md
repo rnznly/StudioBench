@@ -69,7 +69,7 @@ All field constraints, regexes, error codes, and `fieldErrors[].rule` values mat
    - `pendingDeliverablesCount`: count of `Deliverables` where `IsCompleted = 0` for projects in `('InProgress', 'ForReview')`.
    - `upcomingDeadlines`: active projects (`InProgress` or `ForReview`) with non-null `DueDate` in `[today, today + 7 days]`.
    - `totalUnpaidAmount` / `overdueInvoicesCount` / `overdueInvoices`: computed across `Invoices` in `('Unpaid', 'Partial', 'Overdue')` — explicitly excluding `'Draft'`, `'Paid'`, and `'Void'` (even though `Data/schema.sql` already includes `'Void'` in `Invoices.Status` for Stage 2 forward compatibility).
-   - **Forbidden SQLite Money Arithmetic:** Do not execute SQLite-side `SUM`, `*`, `-`, `+`, or `=` math on `NUMERIC` money columns. Read raw amounts into C# `decimal`, compute aggregates and `remainingBalance` in C#, and round to 2 decimal places via `MidpointRounding.AwayFromZero` (`multipleOf: 0.01`).
+   - **Forbidden SQLite Money Arithmetic:** Do not execute SQLite-side `SUM`, `*`, `-`, `+`, or `=` math on `INTEGER` minor-unit money columns. Read Int64 cents and divide by 100m in C# `decimal`, compute aggregates and `remainingBalance` in C#, and round to 2 decimal places via `MidpointRounding.AwayFromZero` (`multipleOf: 0.01`).
 
 ---
 
@@ -120,14 +120,14 @@ paths:
     post:
       tags: [System]
       operationId: initializeDatabase
-      summary: Initialize local SQLite database, execute Data/schema.sql, set PRAGMA user_version = 1 programmatically, and seed StudioProfile (Id = 1)
+      summary: Initialize or verify the workspace database
       description: >
-        Creates %LocalAppData%\StudioBench\studio.db (or a test-injected database path),
-        enforces PRAGMA foreign_keys = ON;, executes Data/schema.sql (8 tables + 7 indexes +
-        StudioProfile Id=1 seed with CurrencySymbol = "₱", keeping PRAGMA user_version out of
-        Data/schema.sql), checks PRAGMA user_version inside a transaction and sets 1 + baseline
-        SchemaMigrations row (Version = 1, Name = "001_InitialSchema") only when user_version == 0
-        (failing fast if user_version > currentAppVersion), and emits system.database.initialized.
+        Recover any interrupted restore first. Read user_version and inspect the existing schema
+        before running DDL or seed statements. Reject newer versions and nonempty unversioned
+        databases without writing. For an empty database create eight tables, seven indexes,
+        currency and presentation triggers and the singleton profile in one transaction with
+        user_version = 1 and the 001_InitialSchema migration row. Validate an existing database
+        against its version. Emit system.database.initialized only after initialization succeeds.
       responses:
         '200':
           description: Database initialization status
@@ -181,6 +181,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateStudioProfileRequest'
+      description: >
+        Changing currencySymbol after the first project or invoice returns 409 ERR_INVALID_STATE_TRANSITION. Other profile edits remain available.
       responses:
         '200':
           description: Updated studio profile
@@ -188,6 +190,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StudioProfile'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -494,6 +498,7 @@ components:
         totalAmount:
           type: number
           minimum: 0
+          maximum: 99999999999.99
           multipleOf: 0.01
           description: Sum of lineTotal computed strictly in C# decimal and rounded to 2 decimal places via MidpointRounding.AwayFromZero.
         currencySymbol:

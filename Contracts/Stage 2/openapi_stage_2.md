@@ -87,6 +87,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateStudioProfileRequest'
+      description: >
+        Changing currencySymbol after the first project or invoice returns 409 ERR_INVALID_STATE_TRANSITION. Other profile edits remain available.
       responses:
         '200':
           description: Updated studio profile
@@ -94,6 +96,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StudioProfile'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -593,7 +597,9 @@ paths:
       tags: [Invoices]
       operationId: createInvoice
       summary: Create a new invoice with line items
-      description: Requires an active non-archived Client.isArchived == false and generates a gap-free INV-YYYY-NNN sequence inside BEGIN IMMEDIATE (returning 409 ConflictError on duplicate collision).
+      description: >
+        Requires an active non-archived Client.isArchived == false and generates a gap-free INV-YYYY-NNN sequence inside BEGIN IMMEDIATE (returning 409 ConflictError on duplicate collision).
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
       requestBody:
         required: true
         content:
@@ -637,7 +643,9 @@ paths:
       tags: [Invoices]
       operationId: updateDraftInvoice
       summary: Update an existing Draft invoice (lines, client, project, dates, or Draft -> Unpaid transition)
-      description: Editable only while invoice status is Draft (non-Draft invoices fail with 409 ERR_INVALID_STATE_TRANSITION). Requires active non-archived Client.isArchived == false and recalculates lineTotals via C# decimal AwayFromZero rounding.
+      description: >
+        Editable only while invoice status is Draft (non-Draft invoices fail with 409 ERR_INVALID_STATE_TRANSITION). Requires active non-archived Client.isArchived == false and recalculates lineTotals via C# decimal AwayFromZero rounding.
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
       parameters:
         - name: invoiceId
           in: path
@@ -783,7 +791,9 @@ paths:
       tags: [Invoices]
       operationId: exportInvoicePdf
       summary: Render a branded A4 PDF invoice via QuestPDF (per Docs/CodeAnastasyaMinimal.md) to a local file path
-      description: Rejects Draft or Void invoices with 409 ConflictError (ERR_INVALID_STATE_TRANSITION) and zero-total invoices with 422 ValidationError (ERR_INVOICE_EMPTY).
+      description: >
+        Rejects Draft or Void invoices with 409 ConflictError (ERR_INVALID_STATE_TRANSITION) and zero-total invoices with 422 ValidationError (ERR_INVOICE_EMPTY).
+        Write to a unique temporary file in the destination directory. Flush and close it, then atomically replace or create the destination. Return success and publish the event only after placement. A failure or cancellation preserves any existing file and removes the temporary file.
       parameters:
         - name: invoiceId
           in: path
@@ -834,7 +844,7 @@ components:
         tableCount:
           type: integer
           minimum: 0
-          description: Total SQLite tables (8 expected: 7 core domain tables + SchemaMigrations with '001_InitialSchema').
+          description: "Total SQLite tables (8 expected: 7 core domain tables + SchemaMigrations with '001_InitialSchema')."
 
     RestoreDatabaseRequest:
       type: object
@@ -1028,7 +1038,7 @@ components:
           default: '₱'
           readOnly: true
           description: Currency symbol snapshotted from StudioProfile at invoice creation/draft update time.
-        totalAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        totalAmount: { type: number, minimum: 0, maximum: 99999999999.99, multipleOf: 0.01 }
         amountPaid: { type: number, minimum: 0, multipleOf: 0.01 }
         remainingBalance: { type: number, minimum: 0, multipleOf: 0.01 }
         isOverdue: { type: boolean }

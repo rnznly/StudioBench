@@ -68,6 +68,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateStudioProfileRequest'
+      description: >
+        Changing currencySymbol after the first project or invoice returns 409 ERR_INVALID_STATE_TRANSITION. Other profile edits remain available.
       responses:
         '200':
           description: Updated studio profile
@@ -75,6 +77,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StudioProfile'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -458,6 +462,7 @@ paths:
       operationId: createInvoice
       summary: Create a new invoice with line items (minItems 1 for Draft and Unpaid)
       description: >
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
         Enforces Client.isArchived == false (422 ERR_VALIDATION_FAILED if archived) and generates
         the gap-free annual INV-YYYY-NNN number inside a BEGIN IMMEDIATE SQLite transaction.
       requestBody:
@@ -484,6 +489,7 @@ paths:
       operationId: updateDraftInvoice
       summary: Replace draft invoice metadata and line items (Draft status only & Client.isArchived == false)
       description: >
+        Reject a computed invoice total above 99999999999.99 with 422 ERR_VALIDATION_FAILED (items, RANGE) before allocating a number or modifying any rows. An archived client returns 409 ERR_INVALID_STATE_TRANSITION.
         Edits an existing Draft invoice cleanly (preserving its assigned INV-YYYY-NNN number since
         Invoices rows are never hard-deleted). Emits invoice.record.updated, followed by
         invoice.status.issued if submitted with status = Unpaid.
@@ -592,6 +598,7 @@ paths:
       operationId: exportInvoicePdf
       summary: Render a branded A4 PDF invoice (per Docs/CodeAnastasyaMinimal.md) via QuestPDF to a local file path
       description: >
+        Write to a unique temporary file in the destination directory. Flush and close it, then atomically replace or create the destination. Return success and publish the event only after placement. A failure or cancellation preserves any existing file and removes the temporary file.
         Rejects Draft invoices with 409 ConflictError (ERR_INVALID_STATE_TRANSITION)
         and zero-total invoices with 422 ValidationError (ERR_INVOICE_EMPTY).
         If StudioProfile.logoPath points to a missing or unreadable image at render time,
@@ -800,6 +807,7 @@ components:
         totalAmount:
           type: number
           minimum: 0
+          maximum: 99999999999.99
           multipleOf: 0.01
           description: Sum of lineTotal computed strictly in C# decimal and rounded to 2 decimal places via MidpointRounding.AwayFromZero.
         currencySymbol:
