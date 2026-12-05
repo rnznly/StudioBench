@@ -368,20 +368,7 @@ internal static partial class ReferenceSchemaValidator
             if (!string.Equals(status, "Draft", StringComparison.Ordinal) &&
                 !string.Equals(status, "Void", StringComparison.Ordinal))
             {
-                if (string.IsNullOrWhiteSpace(json))
-                {
-                    return false;
-                }
-
-                try
-                {
-                    using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                    {
-                        return false;
-                    }
-                }
-                catch (JsonException)
+                if (!StudioBench.Services.Pdf.IssuedInvoicePresentation.IsValidSnapshotJson(json, requireVersionAndClient: false))
                 {
                     return false;
                 }

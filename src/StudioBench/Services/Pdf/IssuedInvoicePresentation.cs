@@ -14,6 +14,9 @@ internal sealed class IssuedInvoicePresentation
         PropertyNameCaseInsensitive = true
     };
 
+    [JsonPropertyName("schemaVersion")]
+    public int SchemaVersion { get; set; } = 1;
+
     [JsonPropertyName("studioName")]
     public string StudioName { get; set; } = string.Empty;
 
@@ -28,6 +31,9 @@ internal sealed class IssuedInvoicePresentation
 
     [JsonPropertyName("logoPath")]
     public string? LogoPath { get; set; }
+
+    [JsonPropertyName("logoBytesBase64")]
+    public string? LogoBytesBase64 { get; set; }
 
     [JsonPropertyName("paymentInstructions")]
     public string? PaymentInstructions { get; set; }
@@ -48,6 +54,78 @@ internal sealed class IssuedInvoicePresentation
     public string? ProjectTitle { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+
+    public static bool IsValidSnapshotJson(string? json, bool requireVersionAndClient = false)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (!doc.RootElement.TryGetProperty("studioName", out var studioElem) ||
+                studioElem.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(studioElem.GetString()))
+            {
+                return false;
+            }
+
+            if (doc.RootElement.TryGetProperty("schemaVersion", out var versionElem))
+            {
+                if (versionElem.ValueKind != JsonValueKind.Number ||
+                    !versionElem.TryGetInt32(out var version) ||
+                    version < 1)
+                {
+                    return false;
+                }
+            }
+            else if (requireVersionAndClient)
+            {
+                return false;
+            }
+
+            if (doc.RootElement.TryGetProperty("clientName", out var clientElem))
+            {
+                if (clientElem.ValueKind != JsonValueKind.String ||
+                    (requireVersionAndClient && string.IsNullOrWhiteSpace(clientElem.GetString())))
+                {
+                    return false;
+                }
+            }
+            else if (requireVersionAndClient)
+            {
+                return false;
+            }
+
+            if (doc.RootElement.TryGetProperty("logoBytesBase64", out var logoElem) &&
+                logoElem.ValueKind != JsonValueKind.Null)
+            {
+                if (logoElem.ValueKind != JsonValueKind.String)
+                {
+                    return false;
+                }
+
+                var rawBase64 = logoElem.GetString();
+                if (!string.IsNullOrWhiteSpace(rawBase64))
+                {
+                    _ = Convert.FromBase64String(rawBase64);
+                }
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException)
+        {
+            return false;
+        }
+    }
 
     public static IssuedInvoicePresentation FromJsonOrFallback(
         string? json,

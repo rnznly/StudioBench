@@ -129,7 +129,7 @@ internal sealed class InvoicePdfDocument : IDocument
     {
         _invoice = invoice;
         _presentation = presentation;
-        _logoBytes = TryReadLogoBytes(presentation.LogoPath, logger);
+        _logoBytes = TryReadLogoBytes(presentation, logger);
         _halftoneSvg = BuildHalftoneSvg();
     }
 
@@ -391,8 +391,25 @@ internal sealed class InvoicePdfDocument : IDocument
     private string FormatMoney(decimal amount) =>
         $"{_invoice.CurrencySymbol}{amount.ToString("N2", CultureInfo.InvariantCulture)}";
 
-    private static byte[]? TryReadLogoBytes(string? logoPath, IAppLogger? logger)
+    private static byte[]? TryReadLogoBytes(IssuedInvoicePresentation presentation, IAppLogger? logger)
     {
+        if (!string.IsNullOrWhiteSpace(presentation.LogoBytesBase64))
+        {
+            try
+            {
+                var capturedBytes = Convert.FromBase64String(presentation.LogoBytesBase64);
+                if (TryValidateImageBytes(capturedBytes))
+                {
+                    return capturedBytes;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning($"QuestPDF captured invoice logo could not be decoded cleanly; checking path fallback: {ex.Message}");
+            }
+        }
+
+        var logoPath = presentation.LogoPath;
         if (string.IsNullOrWhiteSpace(logoPath))
         {
             return null;
@@ -407,8 +424,12 @@ internal sealed class InvoicePdfDocument : IDocument
             }
 
             var bytes = File.ReadAllBytes(logoPath);
-            using var ms = new MemoryStream(bytes);
-            using var _ = System.Drawing.Image.FromStream(ms);
+            if (!TryValidateImageBytes(bytes))
+            {
+                logger?.LogWarning($"QuestPDF invoice logo could not be decoded cleanly ({Path.GetFileName(logoPath)}): empty or invalid image.");
+                return null;
+            }
+
             return bytes;
         }
         catch (Exception ex)
@@ -416,6 +437,18 @@ internal sealed class InvoicePdfDocument : IDocument
             logger?.LogWarning($"QuestPDF invoice logo could not be decoded cleanly ({Path.GetFileName(logoPath)}): {ex.Message}");
             return null;
         }
+    }
+
+    private static bool TryValidateImageBytes(byte[] bytes)
+    {
+        if (bytes.Length == 0)
+        {
+            return false;
+        }
+
+        using var ms = new MemoryStream(bytes);
+        using var _ = System.Drawing.Image.FromStream(ms);
+        return true;
     }
 
     private static string BuildHalftoneSvg()

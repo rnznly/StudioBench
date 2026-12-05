@@ -66,7 +66,7 @@ public sealed class ProjectsView : UserControl, IThemeableView
         Height = 24
     };
 
-    private readonly Dictionary<string, FilterPillButton> _filterButtons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MonochromeFilterPill> _filterButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, string> _clientNameLookup = [];
     private readonly Dictionary<int, IReadOnlyList<Deliverable>> _deliverablesCache = [];
     private readonly List<Project> _allProjects = [];
@@ -138,12 +138,8 @@ public sealed class ProjectsView : UserControl, IThemeableView
         _newProjectButton.Location = new Point(Math.Max(640, _toolbarPanel.Width - _newProjectButton.Width), 14);
         _newProjectButton.Click += (_, _) => OpenNewProjectModal();
 
-        _toolbarPanel.SizeChanged += (_, _) =>
-        {
-            var ctaX = Math.Max(480, _toolbarPanel.Width - _newProjectButton.Width);
-            _newProjectButton.Location = new Point(ctaX, 14);
-            _filterBar.Size = new Size(Math.Max(260, ctaX - 16), 56);
-        };
+        _toolbarPanel.SizeChanged += (_, _) => LayoutToolbar();
+        LayoutToolbar();
 
         _toolbarPanel.Controls.Add(_filterBar);
         _toolbarPanel.Controls.Add(_newProjectButton);
@@ -318,6 +314,7 @@ public sealed class ProjectsView : UserControl, IThemeableView
         }
 
         _newProjectButton.ApplyTheme(palette, typography);
+        LayoutToolbar();
         _bannerLabel.Font = typography.MicroLabel;
         _bannerLabel.ForeColor = palette.Ink;
         _bannerLabel.BackColor = palette.Gray50;
@@ -420,10 +417,25 @@ public sealed class ProjectsView : UserControl, IThemeableView
 
     private void AddFilterPill(string key, string label)
     {
-        var pill = new FilterPillButton(label, () => SetPresetFilter(key));
+        var pill = new MonochromeFilterPill(label, () => SetPresetFilter(key));
         _filterButtons[key] = pill;
         _filterBar.Controls.Add(pill);
         UpdateFilterPillSelectionStates();
+    }
+
+    private void LayoutToolbar()
+    {
+        var ctaX = Math.Max(180, _toolbarPanel.Width - _newProjectButton.Width);
+        _newProjectButton.Location = new Point(ctaX, 14);
+        var filterWidth = Math.Max(160, ctaX - 16);
+        _filterBar.MaximumSize = new Size(filterWidth, 0);
+        var preferred = _filterBar.GetPreferredSize(new Size(filterWidth, 0));
+        _filterBar.Size = new Size(filterWidth, Math.Max(34, preferred.Height));
+        var targetHeight = Math.Max(64, _filterBar.Bottom + 8);
+        if (_toolbarPanel.Height != targetHeight)
+        {
+            _toolbarPanel.Height = targetHeight;
+        }
     }
 
     private void UpdateFilterPillSelectionStates()
@@ -432,6 +444,8 @@ public sealed class ProjectsView : UserControl, IThemeableView
         {
             btn.SetSelected(string.Equals(key, _activePreset ?? "ALL", StringComparison.OrdinalIgnoreCase));
         }
+
+        LayoutToolbar();
     }
 
     private void ConfigureGridColumns()
@@ -1194,88 +1208,5 @@ public sealed class ProjectsView : UserControl, IThemeableView
         }
 
         RefreshProjects();
-    }
-
-    private sealed class FilterPillButton : Button
-    {
-        private readonly string _label;
-        private readonly Action _onClick;
-        private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
-        private TypographyRegistry? _typography;
-        private bool _selected;
-        private bool _hovered;
-
-        public FilterPillButton(string label, Action onClick)
-        {
-            _label = label;
-            _onClick = onClick;
-            Text = label;
-            AutoSize = false;
-            Height = 26;
-            Width = Math.Max(54, (label.Length * 7) + 22);
-            Margin = new Padding(0, 0, 6, 4);
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            Cursor = Cursors.Hand;
-            UseVisualStyleBackColor = false;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        }
-
-        public void SetSelected(bool selected)
-        {
-            _selected = selected;
-            if (_typography is not null)
-            {
-                Font = _selected ? _typography.MicroLabelBold : _typography.MicroLabel;
-            }
-            Invalidate();
-        }
-
-        public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
-        {
-            _palette = palette;
-            _typography = typography;
-            Font = _selected ? typography.MicroLabelBold : typography.MicroLabel;
-            Invalidate();
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hovered = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hovered = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-
-        protected override void OnClick(EventArgs e)
-        {
-            _onClick();
-            base.OnClick(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs pevent)
-        {
-            var g = pevent.Graphics;
-            g.Clear(Parent?.BackColor ?? _palette.Background);
-
-            var fill = _selected ? _palette.Gray100 : (_hovered ? _palette.Gray50 : _palette.Background);
-            var border = _selected || Focused ? _palette.Ink : _palette.ControlBorder;
-            var fg = _selected || _hovered ? _palette.Ink : _palette.TextMuted;
-            RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, 1f);
-
-            TextRenderer.DrawText(
-                g,
-                _label,
-                Font,
-                ClientRectangle,
-                fg,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        }
     }
 }

@@ -40,6 +40,18 @@
 
 ---
 
+## Phase 3 Companion Architecture & QA Docs (`Docs/`)
+
+| Companion Folder / Report | Purpose | Owner |
+| :--- | :--- | :--- |
+| SRS | [[Docs/01-SRS/SRS\|01-SRS/SRS.md]] — Stage 1–2 software requirements specification & NFR traceability | `@tuboa2` |
+| Persona & Problem | [[Docs/02-Persona-and-Problem/Persona_and_Problem_Statement\|02-Persona-and-Problem/Persona_and_Problem_Statement.md]] — Target studio persona & offline value proposition | `@tuboa2` |
+| Architecture & State Diagrams | [[Docs/03-Diagrams/Architecture_and_State_Diagrams\|03-Diagrams/Architecture_and_State_Diagrams.md]] — Layered system, 8-table ERD, state machines & restore sequence | `@tuboa2` |
+| UI & Print Wireframes | [[Docs/04-Wireframes/UI_and_Print_Wireframes\|04-Wireframes/UI_and_Print_Wireframes.md]] — CodeAnastasya Minimal screen blueprints & QuestPDF A4 spec | `@tuboa2` |
+| Stage 2 QA Report | [[Docs/testing-and-qa-stage-2\|testing-and-qa-stage-2.md]] — Stage 1–2 Gate B QA audit results, defect fixes & CI verification | `@tuboa2` |
+
+---
+
 ## Stage 1–4 Contract Packs (Updated ↔ Original Archive)
 
 ### Stage 1 (`1.0.3-stage1` — 18 Paths / 24 Ops · 21 Events · 8 Error Codes)
@@ -111,7 +123,7 @@ With Phase 2 Gate B cleared (`PR #12` / `3708dd7`), Phase 3 executes sequentiall
 
 | Slice / File | Purpose | Status |
 | :--- | :--- | :--- |
-| [[Contracts/Phase 3/phase_3_overview\|phase_3_overview]] | Phase 3 roadmap, dependency DAG, sequential `P3A` → `P3B` → `P3C` branch policy, `1.0.3-stage2` cutover rule, and strict slice boundaries | `Active (Ready to Issue)` |
-| [[Contracts/Phase 3/P3A/p3a_github_issue\|p3a_github_issue]] | GitHub issue (`feat/projects-revisions`) for Projects, Deliverables (`Add`/`Toggle`/`Delete`), Revisions (`+1` & `2px` `Ink` `! LIMIT EXCEEDED`), and `ProjectsView` (`@SamHambunan` Track A1 + `@rnznly` Track A2, QA `@tuboa2`) | `Ready to Issue` |
-| [[Contracts/Phase 3/P3B/p3b_github_issue\|p3b_github_issue]] | GitHub issue (`feat/invoices-pdf`, depends on `P3A`) for `1.0.3-stage2` cutover, Invoices, Draft Edit, Payments, Voiding, `RefreshOverdueStatuses()`, QuestPDF Light A4, Clients Detail Drawer, and Stage 2 DB Restore (`@SamHambunan` Track B1 + `@rnznly` Track B2, QA `@tuboa2`) | `Ready to Issue (Depends on P3A)` |
-| [[Contracts/Phase 3/P3C/p3c_github_issue\|p3c_github_issue]] | GitHub issue (`feat/p3c-phase3-qa`, depends on `P3A` + `P3B`) for Stage 1–2 Gate B QA (`Phase3QaAuditTests.cs`), companion docs (`01-SRS/`–`04-Wireframes/`, `testing-and-qa-stage-2.md`), and handoff sign-off (`@tuboa2`) | `Ready to Issue (Depends on P3A + P3B)` |
+| [[Contracts/Phase 3/phase_3_overview\|phase_3_overview]] | Phase 3 roadmap, dependency DAG, sequential `P3A` → `P3B` → `P3C` branch policy, `1.0.3-stage2` cutover rule, and strict slice boundaries | `Phase 3 Verified (P3A PR #14 & P3B PR #15 Merged · P3C Ready for PR)` |
+| [[Contracts/Phase 3/P3A/p3a_github_issue\|p3a_github_issue]] | GitHub issue (`feat/projects-revisions`) for Projects, Deliverables (`Add`/`Toggle`/`Delete`), Revisions (`+1` & `2px` `Ink` `! LIMIT EXCEEDED`), and `ProjectsView` (`@SamHambunan` Track A1 + `@rnznly` Track A2, QA `@tuboa2`) | `Merged (PR #14 / ec98381)` |
+| [[Contracts/Phase 3/P3B/p3b_github_issue\|p3b_github_issue]] | GitHub issue (`feat/invoices-pdf`, depends on `P3A`) for `1.0.3-stage2` cutover, Invoices, Draft Edit, Payments, Voiding, `RefreshOverdueStatuses()`, QuestPDF Light A4, Clients Detail Drawer, and Stage 2 DB Restore (`@SamHambunan` Track B1 + `@rnznly` Track B2, QA `@tuboa2`) | `Merged (PR #15 / f91a974)` |
+| [[Contracts/Phase 3/P3C/p3c_github_issue\|p3c_github_issue]] | GitHub issue (`feat/p3c-phase3-qa`, depends on `P3A` + `P3B`) for Stage 1–2 Gate B QA (`Phase3QaAuditTests.cs`), companion docs (`01-SRS/`–`04-Wireframes/`, `testing-and-qa-stage-2.md`), and handoff sign-off (`@tuboa2`) | `Verified on feat/p3c-phase3-qa (Pending PR Merge)` |

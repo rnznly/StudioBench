@@ -40,15 +40,15 @@
 - [ ] Gate A Sign-Off `(Pending)`: `Reenznly` (`@rnznly`) · `Sam Hambunan` (`@SamHambunan`) · `Efren Pongase` (`@tuboa2`)
 
 ## Gate B — Stage 2 Implementation Exit Gate (Runtime & Build Readiness)
-- [ ] `Data/schema.sql` auto-creates `%LocalAppData%\StudioBench\studio.db` via raw `Microsoft.Data.Sqlite` on a clean launch (`GET /system/health` returns `Healthy` with `tableCount: 8` — `7` core + `SchemaMigrations` `'001_InitialSchema'` — and `schemaVersion >= 1`)
-- [ ] All 32 operations in [[Contracts/Stage 2/openapi_stage_2|openapi_stage_2.md]] (`1.0.3-stage2`) implemented via feature branches/PRs and bound to WinForms views styled per [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]
-- [ ] All 25 events in [[Contracts/Stage 2/events_stage_2|events_stage_2.md]] conform to [[Contracts/Stage 2/events_schema_stage_2|events_schema_stage_2.md]], dispatch via `IEventBus` (`InMemoryEventBus`), and marshal safely on the UI thread
-- [ ] All 10 error codes in [[Contracts/Stage 2/validation_requirements_stage_2|validation_requirements_stage_2.md]] handled cleanly without raw stack traces, and all Stage 2 QA categories in `testing-and-qa-stage-2.md` pass
-- [ ] Self-contained Windows x64 publish succeeds and draft `installer/setup.iss` compiles cleanly as a pre-release test installer package (`v1.0.0-alpha` / draft smoke build)
-- [ ] Gate B Sign-Off `(Pending)`:
-  - Project Lead, Frontend & Backend `(Pending)`: `Reenznly` (`@rnznly`)
-  - Backend `(Pending)`: `Sam Hambunan` (`@SamHambunan`)
-  - Backend, QA & Documentation `(Pending)`: `Efren Pongase` (`@tuboa2`)
+- [x] `Data/schema.sql` auto-creates `%LocalAppData%\StudioBench\studio.db` via raw `Microsoft.Data.Sqlite` on a clean launch (`GET /system/health` returns `Healthy` with `tableCount: 8` — `7` core + `SchemaMigrations` `'001_InitialSchema'` — and `schemaVersion >= 1`)
+- [x] All 32 operations in [[Contracts/Stage 2/openapi_stage_2|openapi_stage_2.md]] (`1.0.3-stage2`) implemented via feature branches/PRs (`P3A` `PR #14` & `P3B` `PR #15`) and bound to WinForms views styled per [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]
+- [x] All 25 events in [[Contracts/Stage 2/events_stage_2|events_stage_2.md]] conform to [[Contracts/Stage 2/events_schema_stage_2|events_schema_stage_2.md]], dispatch via `IEventBus` (`InMemoryEventBus`), and marshal safely on the UI thread
+- [x] All 10 error codes in [[Contracts/Stage 2/validation_requirements_stage_2|validation_requirements_stage_2.md]] handled cleanly without raw stack traces, and all Stage 2 QA categories in [[Docs/testing-and-qa-stage-2|testing-and-qa-stage-2.md]] pass (`107 / 107` Release tests)
+- [ ] Self-contained Windows x64 publish succeeds *(Verified cleanly in `P3C` via `dotnet publish -c Release -r win-x64 --self-contained true`)*; draft `installer/setup.iss` Inno Setup packaging remains explicitly deferred to Phase 4 (`chore/inno-setup`) per [[Contracts/Phase 3/P3C/p3c_github_issue|p3c_github_issue.md]]
+- [ ] Gate B Sign-Off *(QA verified by `@tuboa2` in `P3C`; installer deferred to Phase 4 `chore/inno-setup` & PR review pending)*:
+  - Project Lead, Frontend & Backend `(Pending PR Review)`: `Reenznly` (`@rnznly`)
+  - Backend `(Pending PR Review)`: `Sam Hambunan` (`@SamHambunan`)
+  - Backend, QA & Documentation `(Verified via P3C)`: `Efren Pongase` (`@tuboa2`)
 
 ## Related Documents
 - **Index:** [[StudioBench Index|StudioBench Index]]
