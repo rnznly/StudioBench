@@ -146,7 +146,7 @@ public sealed class InvoiceRepository
             : InvoiceStatus.Draft;
 
         var presentationJson = isIssuing
-            ? BuildPresentation(studio, clientInfo.Value, projectTitle).ToJson()
+            ? BuildValidatedPresentationJson(studio, clientInfo.Value, projectTitle)
             : null;
 
         int newId;
@@ -249,7 +249,7 @@ public sealed class InvoiceRepository
             : InvoiceStatus.Draft;
 
         var presentationJson = isIssuing
-            ? BuildPresentation(studio, clientInfo.Value, projectTitle).ToJson()
+            ? BuildValidatedPresentationJson(studio, clientInfo.Value, projectTitle)
             : null;
 
         using (var updateCmd = conn.CreateCommand())
@@ -343,7 +343,7 @@ public sealed class InvoiceRepository
         }
 
         var studio = ReadStudioInfo(conn, tx);
-        var presentationJson = BuildPresentation(studio, clientInfo.Value, projectTitle).ToJson();
+        var presentationJson = BuildValidatedPresentationJson(studio, clientInfo.Value, projectTitle);
         var nextStatus = today > existing.DueDate ? InvoiceStatus.Overdue : InvoiceStatus.Unpaid;
 
         using (var cmd = conn.CreateCommand())
@@ -839,6 +839,20 @@ public sealed class InvoiceRepository
             string.IsNullOrEmpty(logo) ? null : logo,
             string.IsNullOrEmpty(instructions) ? null : instructions,
             r.GetString(6));
+    }
+
+    private static string BuildValidatedPresentationJson(
+        StudioSnapshot studio,
+        ClientSnapshot client,
+        string? projectTitle)
+    {
+        var json = BuildPresentation(studio, client, projectTitle).ToJson();
+        if (!IssuedInvoicePresentation.IsValidSnapshotJson(json, requireVersionAndClient: true))
+        {
+            throw new InvalidOperationException("Generated issued invoice presentation snapshot failed validation.");
+        }
+
+        return json;
     }
 
     private static IssuedInvoicePresentation BuildPresentation(

@@ -9,6 +9,7 @@ using StudioBench.Contracts;
 using StudioBench.Data;
 using StudioBench.Data.Repositories;
 using StudioBench.Forms;
+using StudioBench.Forms.Modals;
 using StudioBench.Forms.Views;
 using StudioBench.Models;
 using StudioBench.Services;
@@ -331,7 +332,7 @@ public sealed class Phase3QaAuditTests
             }
             Assert.Equal(originalPdfBytes, File.ReadAllBytes(pdfPath));
 
-            // Legacy snapshot with corrupt disk logo file degrades cleanly to wordmark without crashing.
+            // Legacy snapshot with corrupt disk logo file degrades cleanly via real ExportInvoicePdf to wordmark without crashing.
             var corruptLogoPath = Path.Combine(ws.RootDirectory, "corrupt-logo.png");
             File.WriteAllText(corruptLogoPath, "not-valid-image-bytes");
             var legacyPresentation = new IssuedInvoicePresentation
@@ -340,13 +341,32 @@ public sealed class Phase3QaAuditTests
                 StudioName = "Legacy Studio",
                 OwnerName = "Legacy Owner",
                 LogoPath = corruptLogoPath,
-                ClientName = "Mateo"
+                LogoBytesBase64 = null,
+                ClientName = "Mateo V. Villanueva"
             };
-            var corruptDoc = new InvoicePdfDocument(issuedResult.Data, legacyPresentation, capturedLogger);
-            Assert.NotNull(corruptDoc);
+
+            var legacyInvoiceId = InsertSyntheticIssuedInvoice(
+                ws.ConnectionFactory,
+                clientId,
+                projectId,
+                "INV-2025-999",
+                new DateOnly(2025, 12, 1),
+                new DateOnly(2025, 12, 15),
+                InvoiceStatus.Paid,
+                30000L,
+                "₱",
+                legacyPresentation.ToJson());
+            var legacyPdfPath = Path.Combine(ws.RootDirectory, "exports", "legacy-corrupt-logo.pdf");
+            var legacyExportResult = pdfExportService.ExportInvoicePdf(legacyInvoiceId, legacyPdfPath);
+            Assert.True(legacyExportResult.IsSuccess);
+            Assert.True(File.Exists(legacyPdfPath));
+            AssertPdfMagicHeader(legacyPdfPath);
             Assert.Contains(capturedLogger.Warnings, w => w.Contains("could not be decoded", StringComparison.OrdinalIgnoreCase));
 
-            // 7. Overdue detection across midnight + past-due Partial keeps Status=Partial + daily dedup.
+            // Paid synthetic legacy invoice is paid cleanly (zero remaining balance) or delete before summary math so summary checks stay exact.
+            DeleteSyntheticInvoiceForCleanSummary(ws.ConnectionFactory, legacyInvoiceId);
+
+            // 7. Overdue detection across midnight (startup / DashboardView.RefreshData + demand sync), Overdue Void, and Day 2 daily dedup.
             var partialPastDueInvoice = invoiceService.CreateInvoice(new CreateInvoiceRequest
             {
                 ClientId = clientId,
@@ -367,7 +387,17 @@ public sealed class Phase3QaAuditTests
                 ReferenceNo = "BPI-001"
             }).IsSuccess);
 
-            // Draft + Void invoices must be excluded from ClientFinancialSummary!
+            var overdueVoidCandidate = invoiceService.CreateInvoice(new CreateInvoiceRequest
+            {
+                ClientId = clientId,
+                ProjectId = projectId,
+                IssueDate = ws.DateProvider.Today,
+                DueDate = ws.DateProvider.Today.AddDays(3),
+                Status = CreateInvoiceStatus.Unpaid,
+                Items = [new InvoiceItemInput { Description = "Overdue To Void", Quantity = 1, UnitPrice = 777.00m }]
+            }).Data!;
+
+            // Draft + Unpaid->Void invoices must be excluded from ClientFinancialSummary!
             var excludedDraft = invoiceService.CreateInvoice(new CreateInvoiceRequest
             {
                 ClientId = clientId,
@@ -393,9 +423,11 @@ public sealed class Phase3QaAuditTests
             ws.DateProvider.Today = new DateOnly(2026, 7, 14);
             ws.DateProvider.UtcNow = new DateTimeOffset(2026, 7, 14, 0, 5, 0, TimeSpan.Zero);
 
-            var rolloverCount = invoiceService.RefreshOverdueStatuses();
-            Assert.True(rolloverCount.IsSuccess);
-            Assert.Equal(2, rolloverCount.Data); // Unpaid->Overdue AND Partial overdue daily alert
+            // DashboardView demand sync refreshes overdue statuses across midnight.
+            var alertsBeforeDay1 = ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected);
+            shell.DashboardViewInstance.RefreshData();
+            var alertsAfterDay1 = ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected);
+            Assert.Equal(3, alertsAfterDay1 - alertsBeforeDay1); // primaryInvoiceId, overdueVoidCandidate, partialInvoiceId
 
             var reloadedPrimary = invoiceService.GetInvoiceById(primaryInvoiceId).Data!;
             Assert.Equal(InvoiceStatus.Overdue, reloadedPrimary.Status);
@@ -405,15 +437,27 @@ public sealed class Phase3QaAuditTests
             Assert.Equal(InvoiceStatus.Partial, reloadedPartial.Status);
             Assert.True(reloadedPartial.IsOverdue);
 
+            var reloadedOverdueVoid = invoiceService.GetInvoiceById(overdueVoidCandidate.Id).Data!;
+            Assert.Equal(InvoiceStatus.Overdue, reloadedOverdueVoid.Status);
+
             // Running overdue sync again on the same day emits zero duplicate alerts (daily dedup).
-            var sameDayAlertsBefore = ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected);
             var sameDayResync = invoiceService.RefreshOverdueStatuses();
             Assert.True(sameDayResync.IsSuccess);
             Assert.Equal(0, sameDayResync.Data);
-            var sameDayAlertsAfter = ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected);
-            Assert.Equal(sameDayAlertsBefore, sameDayAlertsAfter);
+            Assert.Equal(alertsAfterDay1, ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoiceStatusOverdueDetected));
 
-            // Voiding Partial / Paid is forbidden (409), voiding Overdue at 0 paid succeeds or pay off full balance!
+            // Advancing to Day 2 (2026-07-15) emits a fresh daily overdue alert per open past-due invoice.
+            ws.DateProvider.Today = new DateOnly(2026, 7, 15);
+            ws.DateProvider.UtcNow = new DateTimeOffset(2026, 7, 15, 0, 5, 0, TimeSpan.Zero);
+            var day2Resync = invoiceService.RefreshOverdueStatuses();
+            Assert.True(day2Resync.IsSuccess);
+            Assert.Equal(3, day2Resync.Data);
+
+            // Voiding a zero-paid Overdue invoice succeeds and clears IsOverdue; voiding Partial/Paid/Void is forbidden (409).
+            var voidOverdueRes = invoiceService.VoidInvoice(overdueVoidCandidate.Id, "Written off after overdue notice");
+            Assert.True(voidOverdueRes.IsSuccess);
+            Assert.Equal(InvoiceStatus.Void, voidOverdueRes.Data!.Status);
+            Assert.False(voidOverdueRes.Data.IsOverdue);
             Assert.Equal(ErrorCodes.InvalidStateTransition, invoiceService.VoidInvoice(partialInvoiceId).Error!.ErrorCode);
 
             var overpayResult = invoiceService.RecordPayment(primaryInvoiceId, new RecordPaymentRequest
@@ -636,7 +680,47 @@ public sealed class Phase3QaAuditTests
         Assert.Equal("Pre-Crash Valid Studio", studioService.GetProfile().Data!.StudioName);
         Assert.Equal(SystemHealthStatus.Healthy, ws.CreateDatabaseHealthService().GetSystemHealth().Data!.Status);
 
-        // Active SQLite write lock exceeds short BusyTimeoutMs -> returns 503 ERR_DATABASE_LOCKED cleanly.
+        // Reject backup containing empty or corrupt IssuedPresentationJson on issued invoices (ReferenceSchemaValidator).
+        var cleanSeedBackup = Path.Combine(ws.RootDirectory, "clean-seed.db");
+        Assert.True(studioService.ExportBackup(cleanSeedBackup).IsSuccess);
+
+        var emptySnapshotBackup = Path.Combine(ws.RootDirectory, "bad-empty-snapshot.db");
+        File.Copy(cleanSeedBackup, emptySnapshotBackup, overwrite: true);
+        using (var snapConn = new SqliteConnection($"Data Source={emptySnapshotBackup};Pooling=False"))
+        {
+            snapConn.Open();
+            using var cidCmd = snapConn.CreateCommand();
+            cidCmd.CommandText = "INSERT INTO Clients (FullName, CreatedAt) VALUES ('Snap Client', '2026-07-01T00:00:00Z'); SELECT last_insert_rowid();";
+            var cid = Convert.ToInt64(cidCmd.ExecuteScalar());
+            using var invCmd = snapConn.CreateCommand();
+            invCmd.CommandText = """
+                INSERT INTO Invoices (ClientId, InvoiceNumber, IssueDate, DueDate, Status, TotalAmount, CurrencySymbol, IssuedPresentationJson)
+                VALUES (@cid, 'INV-2026-777', '2026-07-01', '2026-07-02', 'Unpaid', 1000, '₱', '{}');
+                """;
+            invCmd.Parameters.AddWithValue("@cid", cid);
+            invCmd.ExecuteNonQuery();
+        }
+        Assert.Equal(ErrorCodes.InvalidBackupFile, studioService.RestoreDatabaseBackup(emptySnapshotBackup).Error!.ErrorCode);
+
+        var badBase64Backup = Path.Combine(ws.RootDirectory, "bad-base64-snapshot.db");
+        File.Copy(cleanSeedBackup, badBase64Backup, overwrite: true);
+        using (var b64Conn = new SqliteConnection($"Data Source={badBase64Backup};Pooling=False"))
+        {
+            b64Conn.Open();
+            using var cidCmd = b64Conn.CreateCommand();
+            cidCmd.CommandText = "INSERT INTO Clients (FullName, CreatedAt) VALUES ('Snap Client', '2026-07-01T00:00:00Z'); SELECT last_insert_rowid();";
+            var cid = Convert.ToInt64(cidCmd.ExecuteScalar());
+            using var invCmd = b64Conn.CreateCommand();
+            invCmd.CommandText = """
+                INSERT INTO Invoices (ClientId, InvoiceNumber, IssueDate, DueDate, Status, TotalAmount, CurrencySymbol, IssuedPresentationJson)
+                VALUES (@cid, 'INV-2026-778', '2026-07-01', '2026-07-02', 'Unpaid', 1000, '₱', '{"studioName":"Test","logoBytesBase64":"!not-base64!"}');
+                """;
+            invCmd.Parameters.AddWithValue("@cid", cid);
+            invCmd.ExecuteNonQuery();
+        }
+        Assert.Equal(ErrorCodes.InvalidBackupFile, studioService.RestoreDatabaseBackup(badBase64Backup).Error!.ErrorCode);
+
+        // Active SQLite exclusive lock exceeds short BusyTimeoutMs -> both read health & write paths return 503 ERR_DATABASE_LOCKED cleanly.
         var shortTimeoutFactory = new SqliteConnectionFactory(ws.DatabasePath, busyTimeoutMs: 100, commandTimeoutSeconds: 2);
         var lockedHealthService = new DatabaseHealthService(shortTimeoutFactory, ws.Logger);
         var lockedClientService = new ClientService(
@@ -646,18 +730,26 @@ public sealed class Phase3QaAuditTests
             ws.Logger);
 
         using var holder = ws.ConnectionFactory.OpenConnection();
-        using var lockTx = SqliteConnectionFactory.BeginImmediateTransaction(holder);
-        using (var cmd = holder.CreateCommand())
-        {
-            cmd.Transaction = lockTx;
-            cmd.CommandText = "UPDATE StudioProfile SET OwnerName = 'Locked' WHERE Id = 1;";
-            cmd.ExecuteNonQuery();
-        }
+        using var lockCmd = holder.CreateCommand();
+        lockCmd.CommandText = "BEGIN EXCLUSIVE;";
+        lockCmd.ExecuteNonQuery();
 
-        var lockedWrite = lockedClientService.CreateClient(new CreateClientRequest { FullName = "Blocked Client" });
-        Assert.False(lockedWrite.IsSuccess);
-        Assert.Equal(ErrorCodes.DatabaseLocked, lockedWrite.Error!.ErrorCode);
-        Assert.NotNull(lockedHealthService); // verified construction with short timeout factory
+        try
+        {
+            var lockedWrite = lockedClientService.CreateClient(new CreateClientRequest { FullName = "Blocked Client" });
+            Assert.False(lockedWrite.IsSuccess);
+            Assert.Equal(ErrorCodes.DatabaseLocked, lockedWrite.Error!.ErrorCode);
+
+            var lockedHealth = lockedHealthService.GetSystemHealth();
+            Assert.False(lockedHealth.IsSuccess);
+            Assert.Equal(ErrorCodes.DatabaseLocked, lockedHealth.Error!.ErrorCode);
+        }
+        finally
+        {
+            using var rollbackCmd = holder.CreateCommand();
+            rollbackCmd.CommandText = "ROLLBACK;";
+            rollbackCmd.ExecuteNonQuery();
+        }
     }
 
     [Fact]
@@ -953,7 +1045,16 @@ public sealed class Phase3QaAuditTests
                 dateProvider: ws.DateProvider);
             shell.CreateControl();
 
-            // 1. Themes (System -> Light -> Dark -> High Contrast) + WCAG contrasts + static reduced-motion badges.
+            // 1. Themes (System -> Light -> Dark -> High Contrast) + explicit WCAG AA/SC 1.4.11 contrast + static reduced-motion badges.
+            foreach (var palette in new[] { CodeAnastasyaPalette.CreateLight(), CodeAnastasyaPalette.CreateDark() })
+            {
+                Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.Ink, palette.Background) >= 12.0);
+                Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.TextMuted, palette.Background) >= 4.5);
+                Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.TextMuted, palette.Gray50) >= 4.5);
+                Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.TextMuted, palette.Gray100) >= 4.5);
+                Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.ControlBorder, palette.Background) >= 3.0);
+            }
+
             Assert.Equal("SYSTEM", shell.ThemeCycleButtonTextForTest);
             themeManager.SetMode(ThemeMode.Dark);
             Assert.True(themeManager.CurrentPalette.IsDark);
@@ -963,6 +1064,9 @@ public sealed class Phase3QaAuditTests
             themeManager.RefreshSystemPreference();
             Assert.True(themeManager.CurrentPalette.IsHighContrast);
             Assert.Equal("HIGH CONTRAST", shell.ThemeCycleButtonTextForTest);
+            Assert.Equal(SystemColors.Window, themeManager.CurrentPalette.Background);
+            Assert.Equal(SystemColors.WindowText, themeManager.CurrentPalette.Ink);
+            Assert.Equal(SystemColors.Highlight, themeManager.CurrentPalette.Highlight);
 
             isHighContrast = false;
             themeManager.SetMode(ThemeMode.Light);
@@ -977,14 +1081,22 @@ public sealed class Phase3QaAuditTests
             Assert.True(shell.InvoicesViewInstance.SelectInvoiceByIdForTest(pastDueInv.Id));
             Assert.True(shell.InvoicesViewInstance.IsOverdueAlertBadgeVisibleForTest);
 
-            // 2. Verified Bug #2 check: ProjectsView filter pills measure text dynamically, support TabStop, and wrap cleanly at 800px / 150% font scale.
-            var filterButtons = CollectControls<Button>(shell.ProjectsViewInstance)
-                .Where(b => !string.IsNullOrEmpty(b.AccessibleName) && b.AccessibleName.EndsWith(" filter", StringComparison.Ordinal))
-                .ToList();
-            Assert.Equal(8, filterButtons.Count);
-            Assert.All(filterButtons, pill => Assert.True(pill.TabStop));
-            var pendingPill = filterButtons.Single(b => b.Text == "PENDING DELIVERABLES");
+            // 2. MonochromeFilterPill reuse, accessibility descriptions, TabStop, focused paint, and toolbar wrap checks.
+            var filterPills = CollectControls<MonochromeFilterPill>(shell.ProjectsViewInstance);
+            Assert.Equal(8, filterPills.Count);
+            Assert.All(filterPills, pill => Assert.True(pill.TabStop));
+            var allPill = filterPills.Single(b => b.Text == "ALL");
+            var pendingPill = filterPills.Single(b => b.Text == "PENDING DELIVERABLES");
+            Assert.Equal("Selected filter", allPill.AccessibleDescription);
+            Assert.Equal("Filter option", pendingPill.AccessibleDescription);
             Assert.True(pendingPill.Width > 120);
+
+            foreach (var pill in filterPills)
+            {
+                pill.Focus();
+                using var paintBmp = new Bitmap(Math.Max(1, pill.Width), Math.Max(1, pill.Height));
+                pill.DrawToBitmap(paintBmp, new Rectangle(Point.Empty, paintBmp.Size));
+            }
 
             shell.Size = new Size(800, 440);
             shell.PerformLayout();
@@ -1014,13 +1126,7 @@ public sealed class Phase3QaAuditTests
             Assert.False(shell.IsSidebarCompact);
             Assert.Equal(MainShellForm.ExpandedSidebarWidth, shell.SidebarWidth);
 
-            // Simulate focus cycle across Projects filter pills to ensure OnGotFocus/OnLostFocus repaint safely.
-            foreach (var pill in filterButtons)
-            {
-                pill.Focus();
-            }
-
-            // 3. Keyboard shortcuts Ctrl+1..5 + dirty-form navigation cancellation guard.
+            // 3. Keyboard shortcuts Ctrl+1..5, Escape dismissal & WorkingArea clamping across all 5 modals, and dirty-form navigation guard.
             InvokeProcessCmdKey(shell, Keys.Control | Keys.D1);
             Assert.Equal("dashboard", shell.ActiveViewKey);
             InvokeProcessCmdKey(shell, Keys.Control | Keys.D2);
@@ -1031,6 +1137,30 @@ public sealed class Phase3QaAuditTests
             Assert.Equal("invoices", shell.ActiveViewKey);
             InvokeProcessCmdKey(shell, Keys.Control | Keys.D5);
             Assert.Equal("settings", shell.ActiveViewKey);
+
+            var lightPalette = CodeAnastasyaPalette.CreateLight();
+            var typography = themeManager.Typography;
+            var modalWorkingArea = Screen.FromControl(shell).WorkingArea;
+            Form[] modals =
+            [
+                new ClientEditorModal(clientService, lightPalette, typography),
+                new ProjectEditorModal(projectService, clientService, lightPalette, typography),
+                new InvoiceEditorModal(invoiceService, clientService, projectService, lightPalette, typography, ws.DateProvider),
+                new RecordPaymentModal(invoiceService, pastDueInv, lightPalette, typography, ws.DateProvider),
+                new VoidInvoiceModal(invoiceService, pastDueInv, lightPalette, typography)
+            ];
+            foreach (var modal in modals)
+            {
+                using (modal)
+                {
+                    ModalDialogHelper.ClampModalToWorkingArea(modal, shell, 680, 720);
+                    Assert.True(modal.AutoScroll);
+                    Assert.True(modal.MaximumSize.Width <= Math.Max(300, modalWorkingArea.Width - 64));
+                    Assert.True(modal.MaximumSize.Height <= Math.Max(260, modalWorkingArea.Height - 64));
+                    InvokeProcessCmdKey(modal, Keys.Escape);
+                    Assert.Equal(DialogResult.Cancel, modal.DialogResult);
+                }
+            }
 
             // Make SettingsView dirty -> Cancel keeps user on settings, No discards changes and navigates away cleanly.
             shell.SettingsViewInstance.SetProfileInputsForTest("Dirty Unsaved Name", "Owner", "₱");
@@ -1166,9 +1296,80 @@ public sealed class Phase3QaAuditTests
         return results;
     }
 
+    private static int InsertSyntheticIssuedInvoice(
+        SqliteConnectionFactory factory,
+        int clientId,
+        int projectId,
+        string invoiceNumber,
+        DateOnly issueDate,
+        DateOnly dueDate,
+        InvoiceStatus status,
+        long totalCents,
+        string currencySymbol,
+        string presentationJson)
+    {
+        using var conn = factory.OpenConnection();
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
+
+        int newId;
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO Invoices (
+                    ClientId, ProjectId, InvoiceNumber, IssueDate, DueDate, Status,
+                    TotalAmount, CurrencySymbol, IssuedPresentationJson
+                ) VALUES (
+                    @clientId, @projectId, @invoiceNumber, @issueDate, @dueDate, @status,
+                    @totalAmount, @currencySymbol, @presentationJson
+                );
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("@clientId", clientId);
+            cmd.Parameters.AddWithValue("@projectId", projectId);
+            cmd.Parameters.AddWithValue("@invoiceNumber", invoiceNumber);
+            cmd.Parameters.AddWithValue("@issueDate", issueDate.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("@dueDate", dueDate.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("@status", status.ToString());
+            cmd.Parameters.AddWithValue("@totalAmount", totalCents);
+            cmd.Parameters.AddWithValue("@currencySymbol", currencySymbol);
+            cmd.Parameters.AddWithValue("@presentationJson", presentationJson);
+            newId = Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
+        using (var itemCmd = conn.CreateCommand())
+        {
+            itemCmd.Transaction = tx;
+            itemCmd.CommandText = """
+                INSERT INTO InvoiceItems (InvoiceId, Description, Quantity, UnitPrice)
+                VALUES (@invoiceId, 'Legacy Brand Item', 1, @totalCents);
+                """;
+            itemCmd.Parameters.AddWithValue("@invoiceId", newId);
+            itemCmd.Parameters.AddWithValue("@totalCents", totalCents);
+            itemCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return newId;
+    }
+
+    private static void DeleteSyntheticInvoiceForCleanSummary(SqliteConnectionFactory factory, int invoiceId)
+    {
+        using var conn = factory.OpenConnection();
+        using var tx = SqliteConnectionFactory.BeginImmediateTransaction(conn);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM Invoices WHERE Id = @id;";
+            cmd.Parameters.AddWithValue("@id", invoiceId);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     private static void InvokeProcessCmdKey(Form form, Keys keyData)
     {
-        var method = typeof(MainShellForm).GetMethod(
+        var method = form.GetType().GetMethod(
             "ProcessCmdKey",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);

@@ -702,6 +702,7 @@ public sealed class MonochromeFilterPill : Button
         _onClick = onClick;
         Text = label;
         AccessibleName = $"{label} filter";
+        AccessibleDescription = "Filter option";
         AutoSize = false;
         Height = 26;
         Width = Math.Max(54, (label.Length * 7) + 22);
@@ -784,8 +785,9 @@ public sealed class MonochromeFilterPill : Button
 
         var fill = _selected ? _palette.Gray100 : (_hovered ? _palette.Gray50 : _palette.Background);
         var border = _selected || Focused ? _palette.Ink : _palette.ControlBorder;
+        var borderWidth = Focused ? 2f : 1f;
         var fg = _selected || _hovered ? _palette.Ink : _palette.TextMuted;
-        RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, 1f);
+        RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, borderWidth);
 
         TextRenderer.DrawText(
             g,

@@ -66,7 +66,7 @@ public sealed class ProjectsView : UserControl, IThemeableView
         Height = 24
     };
 
-    private readonly Dictionary<string, FilterPillButton> _filterButtons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MonochromeFilterPill> _filterButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, string> _clientNameLookup = [];
     private readonly Dictionary<int, IReadOnlyList<Deliverable>> _deliverablesCache = [];
     private readonly List<Project> _allProjects = [];
@@ -417,7 +417,7 @@ public sealed class ProjectsView : UserControl, IThemeableView
 
     private void AddFilterPill(string key, string label)
     {
-        var pill = new FilterPillButton(label, () => SetPresetFilter(key));
+        var pill = new MonochromeFilterPill(label, () => SetPresetFilter(key));
         _filterButtons[key] = pill;
         _filterBar.Controls.Add(pill);
         UpdateFilterPillSelectionStates();
@@ -444,6 +444,8 @@ public sealed class ProjectsView : UserControl, IThemeableView
         {
             btn.SetSelected(string.Equals(key, _activePreset ?? "ALL", StringComparison.OrdinalIgnoreCase));
         }
+
+        LayoutToolbar();
     }
 
     private void ConfigureGridColumns()
@@ -1206,114 +1208,5 @@ public sealed class ProjectsView : UserControl, IThemeableView
         }
 
         RefreshProjects();
-    }
-
-    private sealed class FilterPillButton : Button
-    {
-        private readonly string _label;
-        private readonly Action _onClick;
-        private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
-        private TypographyRegistry? _typography;
-        private bool _selected;
-        private bool _hovered;
-
-        public FilterPillButton(string label, Action onClick)
-        {
-            _label = label;
-            _onClick = onClick;
-            Text = label;
-            AccessibleName = $"{label} filter";
-            AccessibleDescription = $"Filter projects by {label}";
-            AutoSize = false;
-            Height = 26;
-            Width = Math.Max(54, (label.Length * 7) + 22);
-            Margin = new Padding(0, 0, 6, 4);
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            Cursor = Cursors.Hand;
-            UseVisualStyleBackColor = false;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        }
-
-        public void SetSelected(bool selected)
-        {
-            _selected = selected;
-            if (_typography is not null)
-            {
-                Font = _selected ? _typography.MicroLabelBold : _typography.MicroLabel;
-            }
-            Invalidate();
-        }
-
-        public void ApplyTheme(CodeAnastasyaPalette palette, TypographyRegistry typography)
-        {
-            _palette = palette;
-            _typography = typography;
-            Font = _selected ? typography.MicroLabelBold : typography.MicroLabel;
-            UpdatePillDimensions(typography);
-            Invalidate();
-        }
-
-        protected override void OnGotFocus(EventArgs e)
-        {
-            base.OnGotFocus(e);
-            Invalidate();
-        }
-
-        protected override void OnLostFocus(EventArgs e)
-        {
-            base.OnLostFocus(e);
-            Invalidate();
-        }
-
-        private void UpdatePillDimensions(TypographyRegistry typography)
-        {
-            var measured = TextRenderer.MeasureText(
-                _label.ToUpperInvariant(),
-                typography.MicroLabelBold,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            Width = Math.Max(54, measured.Width + 24);
-            Height = Math.Max(26, measured.Height + 12);
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hovered = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hovered = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-
-        protected override void OnClick(EventArgs e)
-        {
-            _onClick();
-            base.OnClick(e);
-        }
-
-        protected override void OnPaint(PaintEventArgs pevent)
-        {
-            var g = pevent.Graphics;
-            g.Clear(Parent?.BackColor ?? _palette.Background);
-
-            var fill = _selected ? _palette.Gray100 : (_hovered ? _palette.Gray50 : _palette.Background);
-            var border = _selected || Focused ? _palette.Ink : _palette.ControlBorder;
-            var fg = _selected || _hovered ? _palette.Ink : _palette.TextMuted;
-            RoundedDrawing.FillAndDrawRounded(g, ClientRectangle, Math.Max(4, Height / 2), fill, border, 1f);
-
-            TextRenderer.DrawText(
-                g,
-                _label,
-                Font,
-                ClientRectangle,
-                fg,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        }
     }
 }

@@ -10,8 +10,9 @@
 
 - **Zero Accent Hue:** All states derive from `Background` (`#ffffff` Light / `#0c0c0f` Dark), `Ink` (`#0a0a0a` / `#f4f4f5`), `TextMuted` (`#6e6e6e` / `#8a8a92` — WCAG AA `>= 4.5:1`), `ControlBorder` (`#8c8c8c` / `#64646e` — SC 1.4.11 `>= 3.0:1`), and automatic Windows `HighContrast` `SystemColors`.
 - **Single Inverted Focal Action:** Solid `Ink` button fill is reserved strictly for one primary CTA per view (`new client`, `new project`, `new invoice`, `save settings`).
-- **Critical Alert Framing:** Multi-row or inline alerts (`! OVERDUE`, `! LIMIT EXCEEDED`) use a `Background` pill with a `2px` solid `Ink` border, bold uppercase `Geist Mono` label, and a pulsing status dot (rendered statically when Windows Reduced Motion is active).
-- **Responsive Viewport (`ApplicationHighDpiMode.SystemAware`):** `MinimumSize = 800 x 440`; sidebar automatically switches between `224px` (`>= 1024px`) and `60px` compact icon rail (`< 1024px`); `Ctrl+1..5` switches views cleanly while enforcing dirty-form prompts when leaving unsaved edits.
+- **Critical Alert Framing:** Multi-row or inline alerts (`! OVERDUE`, `! LIMIT EXCEEDED`) use a `Background` capsule pill with a `2px` solid `Ink` border, bold uppercase `Geist Mono` label, and a pulsing status dot (rendered statically when Windows Reduced Motion is active).
+- **Filter Pill Accessibility (`MonochromeFilterPill`):** All `MonochromeFilterPill` controls support `TabStop`, measured font dimensions, `AccessibleName`/`AccessibleDescription`, and draw a `2px` `Ink` focus border when `Focused == true`.
+- **Responsive Viewport (`ApplicationHighDpiMode.SystemAware`):** `MinimumSize = 800 x 440`; sidebar switches between `224px` (`>= 1024px`) and `60px` compact icon rail (`< 1024px`); `Ctrl+1..5` switches views cleanly while enforcing dirty-form prompts (`DirtyChangesPrompt`) on unsaved edits.
 
 ---
 
@@ -43,114 +44,142 @@
 
 ### 3.1 Dashboard (`DashboardView` — `Ctrl+1`)
 ```text
-dashboard                                                                     (Geist Pixel, lowercase)
+dashboard                                                                     [░ top-right halftone ░]
+  + client →    + project →    + invoice →
+
 01 — overview
 --------------------------------------------------------------------------------------------------------
   ACTIVE PROJECTS       |  PENDING DELIVERABLES   |  TOTAL UNPAID BALANCE    |  OVERDUE INVOICES
-  [ 4 ]                 |  [ 9 ]                  |  [ ₱18,450.00 ]          |  [ 1 ]    ! OVERDUE
-  InProgress/ForReview  |  Incomplete checklist   |  Unpaid+Partial+Overdue  |  Click to inspect ->
+  [ 04 ]                |  [ 09 ]                 |  [ ₱18,450.00 ]          |  [ 01 ]    ! OVERDUE
+  view active →         |  view pending →         |  view unpaid →           |  view overdue →
 --------------------------------------------------------------------------------------------------------
-  (Wraps cleanly into a 2 x 2 hairline-divided matrix below 960px logical width)
+  (Reflows automatically into a 2 x 2 hairline-divided matrix below 960px logical width)
 
-02 — upcoming deadlines (next 7 days)              03 — overdue invoices
------------------------------------------          -----------------------------------------------------
-  Roastery Identity     2026-07-15  IN PROGRESS      INV-2026-004   Bayan Co.   ₱6,200.00   [ ! OVERDUE ]
-
-04 — quick actions
+02 — upcoming deadlines (next 7 local days)
 --------------------------------------------------------------------------------------------------------
-  [ + new client -> ]     [ + new project -> ]     [ + new invoice -> ]
+  Roastery Identity                                                    2026-07-15         IN PROGRESS
+
+03 — overdue invoices
+--------------------------------------------------------------------------------------------------------
+  INV-2026-004 · Bayan Roasters · ₱6,200.00                            2026-07-08         ! OVERDUE
 ```
 
-### 3.2 Clients (`ClientsView` — `Ctrl+2` + Detail Drawer & `ClientEditorModal`)
+### 3.2 Clients (`ClientsView` — `Ctrl+2` + `02 — client detail` & `ClientEditorModal`)
 ```text
 clients
-01 — client directory
+01 — directory
 --------------------------------------------------------------------------------------------------------
-  [ Search name, company, email...   ]   [ ] show archived                               [ + new client ]
+  [ Search name, company, email...   ]   [ ] show archived                               [ new client ]
 --------------------------------------------------------------------------------------------------------
-  NAME                 COMPANY            EMAIL                    ACTIVE PROJECTS   STATUS
-> Mateo Villanueva     Bayan Roasters     mateo@bayanroasters.ph   2                 [ ACTIVE ]
-  Clara Santos         Studio Clara       clara@studioclara.ph     0                 [ ARCHIVED ]
+  CLIENT               COMPANY            EMAIL                    ACTIVE PROJECTS   STATUS    [Actions]
+> Mateo Villanueva     Bayan Roasters     mateo@bayanroasters.ph   2                 ACTIVE    [edit][..]
+  Clara Santos         Studio Clara       clara@studioclara.ph     0                 ARCHIVED  [edit][..]
 --------------------------------------------------------------------------------------------------------
-  DETAIL DRAWER: Mateo Villanueva · Bayan Roasters (edit · archive/unarchive)
-    Projects: 3 total / 2 active   |   Billed (excl. Draft/Void): ₱45,000.00   |   Paid: ₱30,000.00
-    Unpaid Balance: ₱15,000.00
+02 — client detail
+  Mateo Villanueva · Bayan Roasters
+  [ ACTIVE / TOTAL PROJECTS: 2 / 3 ]  [ TOTAL BILLED: ₱45,000.00 ]  [ TOTAL PAID: ₱30,000.00 ]  [ UNPAID: ₱15,000.00 ]
+  (Monetary totals in ClientFinancialSummary strictly exclude Draft and Void invoices)
 ```
-*Modal (`ClientEditorModal`, clamped width):* Full Name (req), Company Name, Email (`ErrorProvider` icon gutter), Phone, Notes, dirty-close prompt guard + `Save` / `Cancel` (`Escape`).
+*Modal (`ClientEditorModal`, `CancelButton`/`Escape`, `WorkingArea - 64` clamped):* Full Name (req), Company Name, Email (`ErrorProvider` icon gutter), Phone, Notes, `DirtyChangesPrompt` guard + Save / `cancel`.
 
 ### 3.3 Projects (`ProjectsView` — `Ctrl+3` + `ProjectEditorModal`)
 ```text
 projects
 01 — active work
 --------------------------------------------------------------------------------------------------------
-  (ALL) (ACTIVE) (PENDING DELIVERABLES) (LEAD) (IN PROGRESS) (FOR REVIEW) (COMPLETED) (ARCHIVED) [ + new project ]
+  (ALL) (ACTIVE) (PENDING DELIVERABLES) (LEAD) (IN PROGRESS) (FOR REVIEW) (COMPLETED) (ARCHIVED) [ new project ]
 --------------------------------------------------------------------------------------------------------
-  PROJECT                   CLIENT         STATUS       DEADLINE    REVISIONS    RATE
-> Roastery Identity         Bayan Co.      FOR REVIEW   2026-07-15  3 / 2        ₱45,000.00  [! LIMIT EXCEEDED]
+  PROJECT                   CLIENT         STATUS       REV     DUE         RATE
+> Roastery Identity         Bayan Co.      FOR REVIEW   3 / 2   2026-07-15  ₱45,000.00
 --------------------------------------------------------------------------------------------------------
-  SPLIT DETAIL PANE: Roastery Identity [ FOR REVIEW ]  [edit project]  Status: [ForReview -> InProgress/Completed/Archived]
+  SPLIT DETAIL PANE: Roastery Identity  [ FOR REVIEW ]  edit project →
+    Status Transitions: [ InProgress ] [ Completed ] [ Archived ]
   02 — deliverables                         03 — revisions
-  [ ] Wordmark SVG            [delete]       3 / 2 REVISIONS   [ +1 revision ]   [ ● ! LIMIT EXCEEDED (2px Ink) ]
-  [x] Packaging Mockup        [delete]
-  [ New deliverable title... ] [ add ]
+  [ Add deliverable title...    ] [ add → ]   3 / 2 REVISIONS   [ +1 revision ]   [ ● ! LIMIT EXCEEDED ]
+  [ ] Primary Wordmark SVG         [delete]   (2px solid Ink border on ! LIMIT EXCEEDED; static when Reduced Motion)
+  [x] Packaging Mockups            [delete]
 ```
 
 ### 3.4 Invoices (`InvoicesView` — `Ctrl+4` + `InvoiceEditorModal` / `RecordPaymentModal` / `VoidInvoiceModal`)
 ```text
 invoices
-01 — invoice ledger
+01 — ledger
 --------------------------------------------------------------------------------------------------------
-  (ALL) (UNPAID/OPEN) (OVERDUE) (DRAFT) (UNPAID) (PARTIAL) (PAID) (VOID)                 [ + new invoice ]
+  (ALL) (UNPAID/OPEN) (OVERDUE) (DRAFT) (UNPAID) (PARTIAL) (PAID) (VOID)                 [ new invoice ]
 --------------------------------------------------------------------------------------------------------
-  INVOICE NO     CLIENT          ISSUE       DUE         TOTAL       PAID        BALANCE     STATUS
-> INV-2026-001   Bayan Co.       2026-07-10  2026-07-13  ₱1,251.00   ₱200.00     ₱1,051.00   PARTIAL [! OVERDUE]
+  INVOICE #      CLIENT          DUE         TOTAL       BALANCE     STATUS
+> INV-2026-001   Bayan Co.       2026-07-13  ₱1,251.00   ₱1,051.00   PARTIAL [! OVERDUE]
 --------------------------------------------------------------------------------------------------------
-  DETAIL PANE: INV-2026-001   Remaining: ₱1,051.00   [ edit draft ] [ issue ] [ record payment ] [ export pdf ↗ ] [ void ]
-  Line Items: Brand Identity System (2 x ₱500.25) ...
-  Payments:   2026-07-11  BankTransfer  BPI-001  ₱200.00
+  SPLIT DETAIL PANE: INV-2026-001   [ PARTIAL ]  [ ! OVERDUE ]   Meta + optional VoidReason
+    Action Bar: [ edit draft → ] [ issue → ] [ log payment → ] [ void ] [ export pdf ↗ ]
+  LINE ITEMS:
+    Brand Identity System   2 x ₱500.25 = ₱1,000.50
+  02 — payments & export
+    2026-07-11  BankTransfer  BPI-001  ₱200.00
+    (Export banner shows saved PDF path / error message cleanly)
 ```
 
-### 3.5 Studio Settings (`SettingsView` — `Ctrl+5`, `672px` Editorial Measure)
+### 3.5 Studio Settings (`SettingsView` — `Ctrl+5`, Single `672px` Vertical Editorial Measure)
 ```text
 settings
-01 — branding & workspace defaults                            02 — backup & restore (local sqlite)
-----------------------------------------------------------    ------------------------------------------
-  Studio Name          [ Kamunggay Creative            ]        DB PATH: %LocalAppData%\StudioBench\studio.db
-  Owner Name           [ Anastasya Santos              ]        [ backup database... ]  [ restore database... ]
-  Email / Phone        [ hello@... / +63...            ]        Status: Backup saved / Restore Healthy
-  Currency Symbol      [ ₱ ] (Locked after 1st proj/inv)
-  Logo (.png/.jpg)     [ Preview Box ] [ import ] [ clear ]
-  Payment Notes        [ GCash / BPI Ref #001245       ]
-                                      [ discard ] [ save settings ]
+01 — studio profile
+--------------------------------------------------------------------------------------------------------
+  [ 60x60 Preview ]  [ choose logo → ]  [ clear logo ]
+                     <logo path or fallback note>
+  Studio Name          [ Kamunggay Creative                               ]
+  Owner Name           [ Anastasya Santos                                 ]
+  Email                [ hello@kamunggay.ph                               ]
+  Phone                [ +63 917 555 0100                                 ]
+  Currency Symbol      [ ₱ ]   (Locked after first project/invoice -> 409 error on change)
+  Payment Instructions [ GCash / BPI Ref #001245                          ]
+  [ save settings ]
+
+02 — appearance
+--------------------------------------------------------------------------------------------------------
+  [ SYSTEM ]   [ LIGHT ]   [ DARK ]
+  (Shows High Contrast override notice automatically when SystemInformation.HighContrast == true)
+
+03 — local database
+--------------------------------------------------------------------------------------------------------
+  DB PATH: %LocalAppData%\StudioBench\studio.db
+  Note: .db database backups export SQLite records only and do not bundle ui-prefs.json or external logo asset files.
+  [ backup database ↗ ]   [ restore database → ]
+  <status feedback banner>
 ```
 
 ---
 
 ## 4. Branded Print Blueprint (`InvoicePdfDocument` — Light A4 QuestPDF)
 
-Exported invoices render strictly in Light-theme monochrome (`#ffffff` canvas, `#0a0a0a` primary ink, `#6e6e6e` metadata labels) from the **immutable `IssuedPresentationJson` snapshot** (`schemaVersion = 1` + `logoBytesBase64`) paired with live database payment balances:
+Exported invoices render strictly in Light-theme monochrome (`#ffffff` canvas, `#0a0a0a` primary ink, `#6e6e6e` micro-labels/headers) from the **immutable `IssuedPresentationJson` snapshot** (`schemaVersion = 1` + `logoBytesBase64` with path/wordmark fallback) paired with live database payment balances (`ShowEntire()` keeps payment notes & totals together):
 
 ```text
-+-------------------------------------------------------------------------+
-| [Studio Logo / Wordmark]                          INVOICE INV-2026-001  |
-| KAMUNGGAY CREATIVE                                STATUS: OVERDUE       |
-| Anastasya Santos · hello@kamunggay.ph             ISSUE:  2026-07-10    |
-|                                                   DUE:    2026-07-13    |
-| ----------------------------------------------------------------------- |
-| BILL TO                                 PROJECT                         |
-| Mateo V. Villanueva · Bayan Roasters    Roastery Identity System        |
-| ----------------------------------------------------------------------- |
-| DESCRIPTION                              QTY    UNIT PRICE   LINE TOTAL |
-| Brand Identity System                      2       ₱500.25    ₱1,000.50 |
-| Packaging Guidelines                       1       ₱250.50      ₱250.50 |
-| ----------------------------------------------------------------------- |
-|                                          TOTAL BILLED         ₱1,251.00 |
-|                                          AMOUNT PAID            ₱200.00 |
-|                                          BALANCE DUE          ₱1,051.00 |
-| ----------------------------------------------------------------------- |
-| PAYMENT INSTRUCTIONS: GCash / BPI Ref #001245                           |
-| [ · · · · halftone rule strip · · · · · · · · · · · · · · · · · · · · ] |
-+-------------------------------------------------------------------------+
++---------------------------------------------------------------------------------+
+| [46x46 Logo]  kamunggay creative                         [░░░ halftone 90x38 ░] |
+|               Anastasya Santos                                         invoice  |
+|               hello@kamunggay.ph · +63 917 555 0100               INV-2026-001  |
+|                                                         [ PARTIAL · ! OVERDUE ] |
+| ------------------------------------------------------------------------------- |
+| 01 — BILL TO                                  02 — DETAILS                      |
+| Mateo V. Villanueva                           ISSUE DATE   2026-07-10           |
+| Bayan Roasters Co.                            DUE DATE     2026-07-13           |
+| mateo@bayanroasters.ph                        PROJECT      Roastery Identity    |
+| ------------------------------------------------------------------------------- |
+| 03 — LINE ITEMS                                                                 |
+| DESCRIPTION                                      QTY    UNIT PRICE   LINE TOTAL |
+| ------------------------------------------------------------------------------- |
+| Brand Identity System                              2       ₱500.25    ₱1,000.50 |
+| Packaging Guidelines                               1       ₱250.50      ₱250.50 |
+| ------------------------------------------------------------------------------- |
+| 04 — PAYMENT INSTRUCTIONS                 +-----------------------------------+ |
+| GCash / BPI Ref #001245                   | SUBTOTAL                ₱1,251.00 | |
+|                                           | PAID                      ₱200.00 | |
+|                                           | --------------------------------- | |
+|                                           | BALANCE DUE             ₱1,051.00 | |
+|                                           +-----------------------------------+ |
+| ------------------------------------------------------------------------------- |
+| GENERATED OFFLINE BY STUDIOBENCH · CODEANASTASYA MINIMAL             PAGE 1 / 1 |
++---------------------------------------------------------------------------------+
 ```
 
 ---
