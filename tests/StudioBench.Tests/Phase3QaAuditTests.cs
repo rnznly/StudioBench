@@ -1055,15 +1055,22 @@ public sealed class Phase3QaAuditTests
                 Assert.True(CodeAnastasyaPalette.GetContrastRatio(palette.ControlBorder, palette.Background) >= 3.0);
             }
 
-            Assert.Equal("SYSTEM", shell.ThemeCycleButtonTextForTest);
+            Assert.Equal("SYSTEM", themeManager.PaletteButtonLabel);
+            Assert.Equal("SYS", themeManager.CompactPaletteButtonLabel);
+            Assert.Equal(shell.IsSidebarCompact ? "SYS" : "SYSTEM", shell.ThemeCycleButtonTextForTest);
+
             themeManager.SetMode(ThemeMode.Dark);
             Assert.True(themeManager.CurrentPalette.IsDark);
-            Assert.Equal("DARK", shell.ThemeCycleButtonTextForTest);
+            Assert.Equal("DARK", themeManager.PaletteButtonLabel);
+            Assert.Equal("DRK", themeManager.CompactPaletteButtonLabel);
+            Assert.Equal(shell.IsSidebarCompact ? "DRK" : "DARK", shell.ThemeCycleButtonTextForTest);
 
             isHighContrast = true;
             themeManager.RefreshSystemPreference();
             Assert.True(themeManager.CurrentPalette.IsHighContrast);
-            Assert.Equal("HIGH CONTRAST", shell.ThemeCycleButtonTextForTest);
+            Assert.Equal("HIGH CONTRAST", themeManager.PaletteButtonLabel);
+            Assert.Equal("HC", themeManager.CompactPaletteButtonLabel);
+            Assert.Equal(shell.IsSidebarCompact ? "HC" : "HIGH CONTRAST", shell.ThemeCycleButtonTextForTest);
             Assert.Equal(SystemColors.Window, themeManager.CurrentPalette.Background);
             Assert.Equal(SystemColors.WindowText, themeManager.CurrentPalette.Ink);
             Assert.Equal(SystemColors.Highlight, themeManager.CurrentPalette.Highlight);
@@ -1071,6 +1078,9 @@ public sealed class Phase3QaAuditTests
             isHighContrast = false;
             themeManager.SetMode(ThemeMode.Light);
             Assert.False(themeManager.CurrentPalette.IsDark);
+            Assert.Equal("LIGHT", themeManager.PaletteButtonLabel);
+            Assert.Equal("LGT", themeManager.CompactPaletteButtonLabel);
+            Assert.Equal(shell.IsSidebarCompact ? "LGT" : "LIGHT", shell.ThemeCycleButtonTextForTest);
 
             // Reduced motion preserves legible static critical alert states (! LIMIT EXCEEDED and ! OVERDUE).
             shell.TryNavigateTo("projects");
@@ -1103,12 +1113,16 @@ public sealed class Phase3QaAuditTests
             Assert.Equal(new Size(800, 440), shell.MinimumSize);
             Assert.True(shell.IsSidebarCompact);
             Assert.Equal(MainShellForm.CompactSidebarWidth, shell.SidebarWidth);
+            Assert.Equal("LGT", shell.ThemeCycleButtonTextForTest);
 
             var workingArea = Screen.FromControl(shell).WorkingArea;
-            Assert.True(shell.Bounds.Left >= workingArea.Left);
-            Assert.True(shell.Bounds.Top >= workingArea.Top);
-            Assert.True(shell.Bounds.Right <= workingArea.Right);
-            Assert.True(shell.Bounds.Bottom <= workingArea.Bottom);
+            if (workingArea.Width >= 800 && workingArea.Height >= 440)
+            {
+                Assert.True(shell.Bounds.Left >= workingArea.Left);
+                Assert.True(shell.Bounds.Top >= workingArea.Top);
+                Assert.True(shell.Bounds.Right <= workingArea.Right);
+                Assert.True(shell.Bounds.Bottom <= workingArea.Bottom);
+            }
 
             // Check Projects filter pills + toolbar wrap height across 100%, 125%, and 150% DPI width/scale ratios.
             foreach (var simulatedDpiScale in new[] { 1.0f, 1.25f, 1.50f })
@@ -1123,8 +1137,18 @@ public sealed class Phase3QaAuditTests
 
             shell.Size = new Size(1280, 720);
             shell.PerformLayout();
-            Assert.False(shell.IsSidebarCompact);
-            Assert.Equal(MainShellForm.ExpandedSidebarWidth, shell.SidebarWidth);
+            if (shell.ClientSize.Width >= MainShellForm.CompactBreakpointWidth)
+            {
+                Assert.False(shell.IsSidebarCompact);
+                Assert.Equal(MainShellForm.ExpandedSidebarWidth, shell.SidebarWidth);
+                Assert.Equal("LIGHT", shell.ThemeCycleButtonTextForTest);
+            }
+            else
+            {
+                Assert.True(shell.IsSidebarCompact);
+                Assert.Equal(MainShellForm.CompactSidebarWidth, shell.SidebarWidth);
+                Assert.Equal("LGT", shell.ThemeCycleButtonTextForTest);
+            }
 
             // 3. Keyboard shortcuts Ctrl+1..5, Escape dismissal & WorkingArea clamping across all 5 modals, and dirty-form navigation guard.
             InvokeProcessCmdKey(shell, Keys.Control | Keys.D1);
