@@ -45,7 +45,12 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
         }
         var healthData = health.Data!;
 
-        var assembly = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        return ServiceResult<AppVersionInfo>.Ok(CreateAppVersionInfo(healthData));
+    }
+
+    private static AppVersionInfo CreateAppVersionInfo(SystemHealth healthData)
+    {
+        var assembly = typeof(AppDiagnosticsService).Assembly;
         var informationalVersion = assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion;
@@ -53,7 +58,7 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
             ? assembly.GetName().Version?.ToString(3) ?? "0.0.0"
             : informationalVersion.Split('+', 2)[0];
 
-        return ServiceResult<AppVersionInfo>.Ok(new AppVersionInfo
+        return new AppVersionInfo
         {
             AppName = "StudioBench",
             AppVersion = version,
@@ -61,9 +66,9 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
             DeploymentMode = AppContext.GetData("IsSelfContained") is true
                 ? "self-contained"
                 : "framework-dependent",
-            SchemaVersion = healthData.SchemaVersion,
+            SchemaVersion = Math.Max(1, healthData.SchemaVersion),
             DatabasePath = AppLogger.SanitizeText(healthData.DatabasePath)
-        });
+        };
     }
 
     public ServiceResult<ExportResult> ExportDiagnosticsBundle(ExportDiagnosticsBundleRequest request)
@@ -96,18 +101,19 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
         var healthData = health.Data!;
 
         var includesAppLog = File.Exists(_logFilePath);
-        var healthText = BuildHealthReport(healthData);
+        var healthText = BuildHealthReport(healthData, CreateAppVersionInfo(healthData));
         var temporaryPath = Path.Combine(
             Path.GetDirectoryName(outputPath)!,
             $".{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");
 
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
             if (string.Equals(Path.GetExtension(outputPath), ".zip", StringComparison.OrdinalIgnoreCase))
             {
                 using var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-                WriteEntry(archive, "system-health.json", healthText);
+                WriteEntry(archive, "health.json", healthText);
                 if (includesAppLog)
                 {
                     WriteEntry(archive, "app.log", AppLogger.SanitizeText(File.ReadAllText(_logFilePath)));
@@ -144,7 +150,7 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
                     ["outputPath"] = AppLogger.SanitizeText(outputPath),
                     ["bytesWritten"] = bytesWritten,
                     ["includesAppLog"] = includesAppLog,
-                    ["schemaVersion"] = healthData.SchemaVersion,
+                    ["schemaVersion"] = Math.Max(1, healthData.SchemaVersion),
                     ["format"] = Path.GetExtension(outputPath).TrimStart('.').ToLowerInvariant()
                 }
             });
@@ -173,12 +179,16 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
         }
     }
 
-    private static string BuildHealthReport(SystemHealth health) =>
+    private static string BuildHealthReport(SystemHealth health, AppVersionInfo appVersion) =>
         JsonSerializer.Serialize(new
         {
+            appName = appVersion.AppName,
+            appVersion = appVersion.AppVersion,
+            runtimeTarget = appVersion.RuntimeTarget,
+            deploymentMode = appVersion.DeploymentMode,
             status = health.Status.ToString(),
             databasePath = AppLogger.SanitizeText(health.DatabasePath),
-            schemaVersion = health.SchemaVersion,
+            schemaVersion = Math.Max(1, health.SchemaVersion),
             foreignKeysEnabled = health.ForeignKeysEnabled,
             tableCount = health.TableCount
         }, new JsonSerializerOptions { WriteIndented = true });

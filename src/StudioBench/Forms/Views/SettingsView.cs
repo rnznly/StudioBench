@@ -376,6 +376,7 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     public void LoadFromBackend()
     {
+        LoadAppVersion();
         var runtimeInfo = _bootstrapService.GetRuntimeInfo();
         if (runtimeInfo.IsSuccess && runtimeInfo.Data is not null)
         {

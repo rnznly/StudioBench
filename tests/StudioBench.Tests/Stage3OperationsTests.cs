@@ -57,7 +57,7 @@ public sealed class Stage3OperationsTests
             workspace.EventBus,
             workspace.DateProvider,
             workspace.Logger);
-        var outputPath = Path.Combine(workspace.RootDirectory, "revenue.csv");
+        var outputPath = Path.Combine(workspace.RootDirectory, "nested", "revenue.csv");
         var result = exporter.ExportRevenueCsv(new ExportRevenueCsvRequest
         {
             FromDate = new DateOnly(2026, 6, 1),
@@ -74,6 +74,7 @@ public sealed class Stage3OperationsTests
         Assert.Contains("'=HYPERLINK", csv);
         Assert.Contains("'-Unsafe project", csv);
         Assert.Contains("'+SUM(1,1)", csv);
+        Assert.Contains("\"'-Unsafe project\"", csv);
         Assert.Contains(Environment.NewLine, csv);
         Assert.Empty(Directory.GetFiles(workspace.RootDirectory, ".revenue.csv.*.tmp"));
 
@@ -196,7 +197,15 @@ public sealed class Stage3OperationsTests
         var export = diagnostics.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest { OutputPath = outputPath });
         Assert.True(export.IsSuccess, export.Error?.Message);
         using var archive = ZipFile.OpenRead(outputPath);
-        Assert.NotNull(archive.GetEntry("system-health.json"));
+        var healthEntry = Assert.IsType<ZipArchiveEntry>(archive.GetEntry("health.json"));
+        using (var healthReader = new StreamReader(healthEntry.Open()))
+        {
+            var healthJson = healthReader.ReadToEnd();
+            Assert.Contains("\"appName\"", healthJson, StringComparison.Ordinal);
+            Assert.Contains("\"appVersion\"", healthJson, StringComparison.Ordinal);
+            Assert.Contains("\"runtimeTarget\"", healthJson, StringComparison.Ordinal);
+            Assert.Contains("\"deploymentMode\"", healthJson, StringComparison.Ordinal);
+        }
         var logEntry = Assert.IsType<ZipArchiveEntry>(archive.GetEntry("app.log"));
         using var reader = new StreamReader(logEntry.Open());
         var logText = reader.ReadToEnd();
@@ -205,6 +214,55 @@ public sealed class Stage3OperationsTests
         Assert.Contains(
             workspace.PublishedEvents,
             item => item.EventType == DomainEventTypes.SystemDiagnosticsExported);
+
+        foreach (var extension in new[] { ".txt", ".log" })
+        {
+            var textPath = Path.Combine(workspace.RootDirectory, "nested", $"diagnostics{extension}");
+            var textExport = diagnostics.ExportDiagnosticsBundle(
+                new ExportDiagnosticsBundleRequest { OutputPath = textPath });
+            Assert.True(textExport.IsSuccess, textExport.Error?.Message);
+            var textBundle = File.ReadAllText(textPath);
+            Assert.Contains("\"appName\"", textBundle, StringComparison.Ordinal);
+            Assert.Contains("\"appVersion\"", textBundle, StringComparison.Ordinal);
+            Assert.Contains("\"runtimeTarget\"", textBundle, StringComparison.Ordinal);
+            Assert.Contains("\"deploymentMode\"", textBundle, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ExportServices_ValidateOutputPathsBeforeEmptyDataset()
+    {
+        using var workspace = new TestWorkspace();
+        Assert.True(workspace.DatabaseInitializer.Initialize().IsSuccess);
+        var clients = workspace.CreateClientService();
+        var projects = workspace.CreateProjectService();
+        var invoices = workspace.CreateInvoiceService();
+        var exporter = new ReportExportService(invoices, clients, projects, workspace.EventBus);
+        var invalidCsv = exporter.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = new DateOnly(2020, 1, 1),
+            ToDate = new DateOnly(2020, 1, 31),
+            OutputPath = Path.Combine(workspace.RootDirectory, "invalid.txt")
+        });
+        Assert.Equal(ErrorCodes.ValidationFailed, invalidCsv.Error?.Code);
+        Assert.Contains(invalidCsv.Error!.FieldErrors!, error => error.Rule == "PATTERN");
+
+        var health = workspace.CreateDatabaseHealthService();
+        var diagnostics = new AppDiagnosticsService(health, workspace.EventBus, logFilePath: workspace.LogPath);
+        var invalidDiagnostics = diagnostics.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest
+        {
+            OutputPath = Path.Combine(workspace.RootDirectory, "invalid.csv")
+        });
+        Assert.Equal(ErrorCodes.ValidationFailed, invalidDiagnostics.Error?.Code);
+        Assert.Contains(invalidDiagnostics.Error!.FieldErrors!, error => error.Rule == "PATTERN");
+
+        var nestedCsv = exporter.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = new DateOnly(2026, 1, 1),
+            ToDate = new DateOnly(2026, 12, 31),
+            OutputPath = Path.Combine(workspace.RootDirectory, "nested", "revenue.csv")
+        });
+        Assert.Equal(ErrorCodes.EmptyExportDataset, nestedCsv.Error?.Code);
     }
 
     [Fact]
@@ -233,6 +291,8 @@ public sealed class Stage3OperationsTests
             databaseHealthService: health);
 
         Assert.Contains("APP VERSION", view.AppVersionTextForTest);
+        Assert.Contains("DB SCHEMA", view.AppVersionTextForTest);
+        Assert.DoesNotContain("unavailable", view.AppVersionTextForTest, StringComparison.OrdinalIgnoreCase);
         view.TriggerFirstLaunchCheckForTest();
         Assert.Contains("SELF-CHECK PASSED", view.SelfCheckResultTextForTest);
 

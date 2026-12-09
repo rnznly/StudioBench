@@ -68,11 +68,6 @@ public sealed class DatabaseHealthService : IDatabaseHealthService
                 result.TableCount = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
             }
 
-            if (result.TableCount != ReferenceSchemaValidator.ExpectedTableCount)
-            {
-                return ServiceResult<FirstLaunchVerificationResult>.Ok(result);
-            }
-
             using (var command = connection.CreateCommand())
             {
                 command.CommandText =

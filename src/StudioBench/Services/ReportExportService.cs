@@ -66,6 +66,20 @@ public sealed class ReportExportService : IReportExportService
             return InvalidOutputPath();
         }
 
+        string outputPath;
+        try
+        {
+            outputPath = Path.GetFullPath(request.OutputPath);
+            if (!string.Equals(Path.GetExtension(outputPath), ".csv", StringComparison.OrdinalIgnoreCase))
+            {
+                return InvalidOutputPath();
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return InvalidOutputPath();
+        }
+
         var invoiceResult = _invoiceService.ListInvoices();
         if (!invoiceResult.IsSuccess)
         {
@@ -109,26 +123,13 @@ public sealed class ReportExportService : IReportExportService
                 }]);
         }
 
-        string outputPath;
-        try
-        {
-            outputPath = Path.GetFullPath(request.OutputPath);
-            if (!string.Equals(Path.GetExtension(outputPath), ".csv", StringComparison.OrdinalIgnoreCase))
-            {
-                return InvalidOutputPath();
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return InvalidOutputPath();
-        }
-
         var temporaryPath = Path.Combine(
             Path.GetDirectoryName(outputPath)!,
             $".{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");
 
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
             {
@@ -223,16 +224,15 @@ public sealed class ReportExportService : IReportExportService
         var normalizedLines = value.Replace("\r\n", "\n", StringComparison.Ordinal)
             .Replace('\r', '\n')
             .Replace("\n", "\r\n", StringComparison.Ordinal);
-        var normalized = normalizedLines.Length > 0 &&
-                         normalizedLines[0] is '=' or '+' or '-' or '@' or '\t' or '\r'
-            ? "'" + normalizedLines
-            : normalizedLines;
-        return CsvCell(normalized);
+        var neutralized = normalizedLines.Length > 0 &&
+                          normalizedLines[0] is '=' or '+' or '-' or '@' or '\t' or '\r';
+        var normalized = neutralized ? "'" + normalizedLines : normalizedLines;
+        return CsvCell(normalized, forceQuote: neutralized);
     }
 
-    private static string CsvCell(string value)
+    private static string CsvCell(string value, bool forceQuote = false)
     {
-        if (value.IndexOfAny([',', '"', '\r', '\n']) < 0)
+        if (!forceQuote && value.IndexOfAny([',', '"', '\r', '\n']) < 0)
         {
             return value;
         }

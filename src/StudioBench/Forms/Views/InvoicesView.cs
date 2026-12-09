@@ -34,6 +34,8 @@ public sealed class InvoicesView : UserControl, IThemeableView
     private readonly FlowLayoutPanel _reportExportBar = new();
     private readonly DateTimePicker _fromDatePicker = new();
     private readonly DateTimePicker _toDatePicker = new();
+    private readonly Label _fromDateLabel = new() { Text = "from", AutoSize = true, Margin = new Padding(0, 10, 4, 0) };
+    private readonly Label _toDateLabel = new() { Text = "to", AutoSize = true, Margin = new Padding(8, 10, 4, 0) };
     private readonly CheckBox _includeVoidedCheckBox = new() { Text = "include voided" };
     private readonly MonochromeButton _exportRevenueCsvButton = new() { Text = "export revenue csv ↗", Kind = MonochromeButtonKind.Secondary };
     private readonly Label _csvValidationLabel = new();
@@ -382,6 +384,12 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _csvValidationLabel.Font = typography.MicroLabel;
         _csvValidationLabel.ForeColor = palette.Ink;
         _csvValidationLabel.BackColor = palette.Background;
+        _fromDateLabel.Font = typography.SmallUI;
+        _fromDateLabel.ForeColor = palette.Ink;
+        _fromDateLabel.BackColor = palette.Background;
+        _toDateLabel.Font = typography.SmallUI;
+        _toDateLabel.ForeColor = palette.Ink;
+        _toDateLabel.BackColor = palette.Background;
         _bannerLabel.Font = typography.MicroLabel;
         _bannerLabel.ForeColor = palette.Ink;
         _bannerLabel.BackColor = palette.Gray50;
@@ -553,9 +561,9 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _reportExportBar.WrapContents = true;
         _reportExportBar.Controls.AddRange(
         [
-            new Label { Text = "from", AutoSize = true, Margin = new Padding(0, 10, 4, 0) },
+            _fromDateLabel,
             _fromDatePicker,
-            new Label { Text = "to", AutoSize = true, Margin = new Padding(8, 10, 4, 0) },
+            _toDateLabel,
             _toDatePicker,
             _includeVoidedCheckBox,
             _exportRevenueCsvButton,
@@ -1114,10 +1122,9 @@ public sealed class InvoicesView : UserControl, IThemeableView
             return;
         }
 
-        _csvValidationLabel.Visible = false;
-        _exportResultLabel.Text =
+        _csvValidationLabel.Text =
             $"CSV EXPORTED: {result.Data.OutputPath} ({result.Data.BytesWritten:N0} BYTES)";
-        _exportResultLabel.Visible = true;
+        _csvValidationLabel.Visible = true;
     }
 
     private void ApplyPdfExportResult(ServiceResult<ExportResult> res)
