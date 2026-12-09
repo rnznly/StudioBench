@@ -21,6 +21,7 @@ public sealed class InvoicesView : UserControl, IThemeableView
     private readonly IClientService _clientService;
     private readonly IProjectService _projectService;
     private readonly IStudioService? _studioService;
+    private readonly IReportExportService? _reportExportService;
     private readonly IDateProvider _dateProvider;
     private readonly IEventBus _eventBus;
     private readonly IDisposable _subscription;
@@ -30,6 +31,12 @@ public sealed class InvoicesView : UserControl, IThemeableView
     private readonly Panel _ledgerRule = new();
     private readonly Panel _toolbarPanel = new();
     private readonly FlowLayoutPanel _filterBar = new();
+    private readonly FlowLayoutPanel _reportExportBar = new();
+    private readonly DateTimePicker _fromDatePicker = new();
+    private readonly DateTimePicker _toDatePicker = new();
+    private readonly CheckBox _includeVoidedCheckBox = new() { Text = "include voided" };
+    private readonly MonochromeButton _exportRevenueCsvButton = new() { Text = "export revenue csv ↗", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _csvValidationLabel = new();
     private readonly MonochromeButton _newInvoiceButton = new() { Text = "new invoice", Kind = MonochromeButtonKind.Primary };
     private readonly Label _bannerLabel = new();
 
@@ -82,6 +89,7 @@ public sealed class InvoicesView : UserControl, IThemeableView
     private bool _isOverdueAlertActive;
     private int _hoveredRowIndex = -1;
     private bool _suppressSelectionChange;
+    private string? _csvOutputPathOverride;
 
     public InvoicesView(
         IInvoiceService invoiceService,
@@ -90,7 +98,8 @@ public sealed class InvoicesView : UserControl, IThemeableView
         IProjectService projectService,
         IEventBus eventBus,
         IDateProvider? dateProvider = null,
-        IStudioService? studioService = null)
+        IStudioService? studioService = null,
+        IReportExportService? reportExportService = null)
     {
         ArgumentNullException.ThrowIfNull(invoiceService);
         ArgumentNullException.ThrowIfNull(pdfExportService);
@@ -103,6 +112,7 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _clientService = clientService;
         _projectService = projectService;
         _studioService = studioService;
+        _reportExportService = reportExportService;
         _eventBus = eventBus;
         _dateProvider = dateProvider ?? new SystemDateProvider();
 
@@ -123,13 +133,15 @@ public sealed class InvoicesView : UserControl, IThemeableView
         _ledgerRule.Height = 1;
 
         _toolbarPanel.Dock = DockStyle.Top;
-        _toolbarPanel.Height = 72;
+        _toolbarPanel.Height = 118;
         _toolbarPanel.Padding = new Padding(0, 10, 0, 8);
 
         _filterBar.Location = new Point(0, 10);
         _filterBar.Size = new Size(760, 56);
         _filterBar.FlowDirection = FlowDirection.LeftToRight;
         _filterBar.WrapContents = true;
+
+        ConfigureRevenueExportControls();
 
         AddFilterPill("ALL", "ALL");
         AddFilterPill("UnpaidOnly", "UNPAID/OPEN");
@@ -153,10 +165,16 @@ public sealed class InvoicesView : UserControl, IThemeableView
             var preferred = _filterBar.GetPreferredSize(new Size(barWidth, 0));
             var barHeight = Math.Max(34, preferred.Height + 6);
             _filterBar.Size = new Size(barWidth, barHeight);
-            _toolbarPanel.Height = Math.Max(58, barHeight + 18);
+            var exportWidth = Math.Max(280, _toolbarPanel.ClientSize.Width);
+            var preferredExport = _reportExportBar.GetPreferredSize(new Size(exportWidth, 0));
+            var exportHeight = Math.Max(38, preferredExport.Height + 4);
+            _reportExportBar.Size = new Size(exportWidth, exportHeight);
+            _reportExportBar.Location = new Point(0, barHeight + 14);
+            _toolbarPanel.Height = Math.Max(110, barHeight + exportHeight + 22);
         };
 
         _toolbarPanel.Controls.Add(_filterBar);
+        _toolbarPanel.Controls.Add(_reportExportBar);
         _toolbarPanel.Controls.Add(_newInvoiceButton);
 
         _bannerLabel.Dock = DockStyle.Top;
@@ -227,6 +245,28 @@ public sealed class InvoicesView : UserControl, IThemeableView
     internal bool IsOverdueAlertBadgeVisibleForTest => _isOverdueAlertActive;
 
     internal string ExportResultTextForTest => _exportResultLabel.Text;
+
+    internal string CsvValidationTextForTest => _csvValidationLabel.Text;
+
+    internal void SetRevenueExportInputsForTest(DateOnly fromDate, DateOnly toDate, bool includeVoided)
+    {
+        _fromDatePicker.Value = fromDate.ToDateTime(TimeOnly.MinValue);
+        _toDatePicker.Value = toDate.ToDateTime(TimeOnly.MinValue);
+        _includeVoidedCheckBox.Checked = includeVoided;
+    }
+
+    internal void TriggerRevenueCsvExportForTest(string outputPath)
+    {
+        _csvOutputPathOverride = outputPath;
+        try
+        {
+            _exportRevenueCsvButton.PerformClick();
+        }
+        finally
+        {
+            _csvOutputPathOverride = null;
+        }
+    }
 
     public void SetPresetFilter(string? preset)
     {
@@ -327,6 +367,21 @@ public sealed class InvoicesView : UserControl, IThemeableView
         }
 
         _newInvoiceButton.ApplyTheme(palette, typography);
+        _exportRevenueCsvButton.ApplyTheme(palette, typography);
+        _reportExportBar.BackColor = palette.Background;
+        _reportExportBar.ForeColor = palette.Ink;
+        _fromDatePicker.Font = typography.SmallUI;
+        _fromDatePicker.ForeColor = palette.Ink;
+        _fromDatePicker.BackColor = palette.Background;
+        _toDatePicker.Font = typography.SmallUI;
+        _toDatePicker.ForeColor = palette.Ink;
+        _toDatePicker.BackColor = palette.Background;
+        _includeVoidedCheckBox.Font = typography.SmallUI;
+        _includeVoidedCheckBox.ForeColor = palette.Ink;
+        _includeVoidedCheckBox.BackColor = palette.Background;
+        _csvValidationLabel.Font = typography.MicroLabel;
+        _csvValidationLabel.ForeColor = palette.Ink;
+        _csvValidationLabel.BackColor = palette.Background;
         _bannerLabel.Font = typography.MicroLabel;
         _bannerLabel.ForeColor = palette.Ink;
         _bannerLabel.BackColor = palette.Gray50;
@@ -462,6 +517,50 @@ public sealed class InvoicesView : UserControl, IThemeableView
         {
             pill.SetSelected(string.Equals(key, _activePreset ?? "ALL", StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    private void ConfigureRevenueExportControls()
+    {
+        var today = _dateProvider.Today;
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        _fromDatePicker.Format = DateTimePickerFormat.Custom;
+        _fromDatePicker.CustomFormat = "yyyy-MM-dd";
+        _fromDatePicker.Width = 124;
+        _fromDatePicker.AccessibleName = "Revenue export start date";
+        _fromDatePicker.Value = monthStart.ToDateTime(TimeOnly.MinValue);
+        _toDatePicker.Format = DateTimePickerFormat.Custom;
+        _toDatePicker.CustomFormat = "yyyy-MM-dd";
+        _toDatePicker.Width = 124;
+        _toDatePicker.AccessibleName = "Revenue export end date";
+        _toDatePicker.Value = today.ToDateTime(TimeOnly.MinValue);
+        _includeVoidedCheckBox.AutoSize = true;
+        _includeVoidedCheckBox.AccessibleName = "Include voided invoices";
+        _includeVoidedCheckBox.Margin = new Padding(4, 8, 4, 0);
+        _includeVoidedCheckBox.Enabled = _reportExportService is not null;
+        _exportRevenueCsvButton.Size = new Size(164, 32);
+        _exportRevenueCsvButton.AccessibleName = "Export revenue CSV";
+        _exportRevenueCsvButton.Margin = new Padding(4, 2, 4, 2);
+        _exportRevenueCsvButton.Enabled = _reportExportService is not null;
+        _exportRevenueCsvButton.Click += (_, _) => PromptAndExportRevenueCsv();
+
+        _csvValidationLabel.AutoSize = true;
+        _csvValidationLabel.Visible = false;
+        _csvValidationLabel.Margin = new Padding(4, 9, 0, 0);
+
+        _reportExportBar.Location = new Point(0, 58);
+        _reportExportBar.Size = new Size(760, 42);
+        _reportExportBar.FlowDirection = FlowDirection.LeftToRight;
+        _reportExportBar.WrapContents = true;
+        _reportExportBar.Controls.AddRange(
+        [
+            new Label { Text = "from", AutoSize = true, Margin = new Padding(0, 10, 4, 0) },
+            _fromDatePicker,
+            new Label { Text = "to", AutoSize = true, Margin = new Padding(8, 10, 4, 0) },
+            _toDatePicker,
+            _includeVoidedCheckBox,
+            _exportRevenueCsvButton,
+            _csvValidationLabel
+        ]);
     }
 
     private void ConfigureGridColumns()
@@ -964,6 +1063,61 @@ public sealed class InvoicesView : UserControl, IThemeableView
         {
             ApplyPdfExportResult(_pdfExportService.ExportInvoicePdf(_selectedInvoice.Id, dialog.FileName));
         }
+    }
+
+    private void PromptAndExportRevenueCsv()
+    {
+        var fromDate = DateOnly.FromDateTime(_fromDatePicker.Value);
+        var toDate = DateOnly.FromDateTime(_toDatePicker.Value);
+        if (toDate < fromDate)
+        {
+            _csvValidationLabel.Text = "End date cannot be earlier than start date.";
+            _csvValidationLabel.Visible = true;
+            return;
+        }
+
+        var outputPath = _csvOutputPathOverride;
+        if (outputPath is null)
+        {
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Export Revenue CSV",
+                Filter = "CSV file (*.csv)|*.csv",
+                DefaultExt = "csv",
+                FileName = $"StudioBench-Revenue-{fromDate:yyyyMM}-{toDate:yyyyMM}.csv",
+                AddExtension = true,
+                OverwritePrompt = true
+            };
+
+            if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
+            {
+                return;
+            }
+
+            outputPath = dialog.FileName;
+        }
+
+        var result = _reportExportService?.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = fromDate,
+            ToDate = toDate,
+            IncludeVoided = _includeVoidedCheckBox.Checked,
+            OutputPath = outputPath
+        }) ?? ServiceResult<ExportResult>.Fail(
+            ErrorCodes.StorageIo,
+            "Revenue export service is unavailable.");
+
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _csvValidationLabel.Text = result.Error?.Message ?? "Revenue export failed.";
+            _csvValidationLabel.Visible = true;
+            return;
+        }
+
+        _csvValidationLabel.Visible = false;
+        _exportResultLabel.Text =
+            $"CSV EXPORTED: {result.Data.OutputPath} ({result.Data.BytesWritten:N0} BYTES)";
+        _exportResultLabel.Visible = true;
     }
 
     private void ApplyPdfExportResult(ServiceResult<ExportResult> res)
