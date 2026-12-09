@@ -127,3 +127,11 @@ With Phase 2 Gate B cleared (`PR #12` / `3708dd7`), Phase 3 executes sequentiall
 | [[Contracts/Phase 3/P3A/p3a_github_issue\|p3a_github_issue]] | GitHub issue (`feat/projects-revisions`) for Projects, Deliverables (`Add`/`Toggle`/`Delete`), Revisions (`+1` & `2px` `Ink` `! LIMIT EXCEEDED`), and `ProjectsView` (`@SamHambunan` Track A1 + `@rnznly` Track A2, QA `@tuboa2`) | `Merged (PR #14 / ec98381)` |
 | [[Contracts/Phase 3/P3B/p3b_github_issue\|p3b_github_issue]] | GitHub issue (`feat/invoices-pdf`, depends on `P3A`) for `1.0.3-stage2` cutover, Invoices, Draft Edit, Payments, Voiding, `RefreshOverdueStatuses()`, QuestPDF Light A4, Clients Detail Drawer, and Stage 2 DB Restore (`@SamHambunan` Track B1 + `@rnznly` Track B2, QA `@tuboa2`) | `Merged (PR #15 / f91a974)` |
 | [[Contracts/Phase 3/P3C/p3c_github_issue\|p3c_github_issue]] | GitHub issue (`feat/p3c-phase3-qa`, depends on `P3A` + `P3B`) for Stage 1–2 Gate B QA (`Phase3QaAuditTests.cs`), companion docs (`01-SRS/`–`04-Wireframes/`, `testing-and-qa-stage-2.md`), and handoff sign-off (`@tuboa2`) | `Verified on feat/p3c-phase3-qa (Pending PR Merge)` |
+
+## Stage 3 RC and Stage 4 GA documentation
+
+- [[Docs/05-User-Manual/user-manual|StudioBench user manual]]
+- [[Docs/packaging-and-installer-stage-3|Packaging and installation]]
+- [[Docs/release-and-deployment-stage-3|Release and deployment]]
+- [[Docs/user-manual-stage-3|App usage and RC walkthrough]]
+- [GitHub Releases](https://github.com/rnznly/StudioBench/releases) · [Stage 3 RC](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0-rc) · [Stage 4 GA](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0)
