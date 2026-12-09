@@ -83,7 +83,7 @@ internal sealed class TestWorkspace : IDisposable
             Logger);
 
     public DatabaseHealthService CreateDatabaseHealthService() =>
-        new(ConnectionFactory, Logger);
+        new(ConnectionFactory, Logger, eventBus: EventBus);
 
     public void Dispose()
     {

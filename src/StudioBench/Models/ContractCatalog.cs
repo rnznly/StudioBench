@@ -1,13 +1,13 @@
 namespace StudioBench.Models;
 
 /// <summary>
-/// Read-only snapshot of Stage 2 contract versions, codes, events, and service interfaces.
+/// Read-only snapshot of Stage 3 contract versions, codes, events, and service interfaces.
 /// </summary>
 public sealed class ContractCatalog
 {
-    public string ContractVersion { get; set; } = "1.0.3-stage2";
+    public string ContractVersion { get; set; } = "1.0.3-stage3";
 
-    public string EventEnvelopeSchemaVersion { get; set; } = "2.0";
+    public string EventEnvelopeSchemaVersion { get; set; } = "3.0";
 
     public IReadOnlyList<string> ErrorCodes { get; set; } = Array.Empty<string>();
 

@@ -64,6 +64,22 @@ internal static class Program
         IInvoiceService invoiceService = new InvoiceService(invoiceRepo, paymentRepo, eventBus, dateProvider, logger);
         IPdfExportService pdfExportService = new PdfExportService(invoiceRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
+        IDatabaseHealthService databaseHealthService = new DatabaseHealthService(
+            connectionFactory,
+            logger,
+            eventBus: eventBus);
+        IReportExportService reportExportService = new ReportExportService(
+            invoiceService,
+            clientService,
+            projectService,
+            eventBus,
+            dateProvider,
+            logger);
+        IAppDiagnosticsService appDiagnosticsService = new AppDiagnosticsService(
+            databaseHealthService,
+            eventBus,
+            dateProvider,
+            logger);
 
         var overdueSync = invoiceService.RefreshOverdueStatuses();
         if (!overdueSync.IsSuccess)
@@ -83,7 +99,10 @@ internal static class Program
             projectService: projectService,
             invoiceService: invoiceService,
             pdfExportService: pdfExportService,
-            dateProvider: dateProvider);
+            dateProvider: dateProvider,
+            reportExportService: reportExportService,
+            appDiagnosticsService: appDiagnosticsService,
+            databaseHealthService: databaseHealthService);
 
         Application.Run(mainShell);
     }

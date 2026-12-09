@@ -1,11 +1,13 @@
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Canonical Stage 1 + Stage 2 domain and operational event names published via <c>IEventBus</c>.
+/// Canonical Stage 1–3 domain and operational event names published via <c>IEventBus</c>.
 /// </summary>
 public static class DomainEventTypes
 {
     public const string SystemDatabaseInitialized = "system.database.initialized";
+    public const string SystemFirstLaunchVerified = "system.first_launch.verified";
+    public const string SystemDiagnosticsExported = "system.diagnostics.exported";
     public const string SystemErrorLogged = "system.error.logged";
     public const string StudioProfileUpdated = "studio.profile.updated";
     public const string StudioBackupCreated = "studio.backup.created";
@@ -30,10 +32,13 @@ public static class DomainEventTypes
     public const string InvoicePaymentRecorded = "invoice.payment.recorded";
     public const string InvoiceStatusPaidInFull = "invoice.status.paid_in_full";
     public const string InvoicePdfExported = "invoice.pdf.exported";
+    public const string ReportRevenueCsvExported = "report.revenue_csv.exported";
 
     public static readonly IReadOnlyList<string> All =
     [
         SystemDatabaseInitialized,
+        SystemFirstLaunchVerified,
+        SystemDiagnosticsExported,
         SystemErrorLogged,
         StudioProfileUpdated,
         StudioBackupCreated,
@@ -57,6 +62,7 @@ public static class DomainEventTypes
         InvoiceStatusOverdueDetected,
         InvoicePaymentRecorded,
         InvoiceStatusPaidInFull,
-        InvoicePdfExported
+        InvoicePdfExported,
+        ReportRevenueCsvExported
     ];
 }

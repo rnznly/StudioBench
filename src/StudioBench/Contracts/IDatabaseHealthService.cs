@@ -8,4 +8,6 @@ namespace StudioBench.Contracts;
 public interface IDatabaseHealthService
 {
     ServiceResult<SystemHealth> GetSystemHealth();
+
+    ServiceResult<FirstLaunchVerificationResult> VerifyFirstLaunchSetup();
 }

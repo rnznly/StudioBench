@@ -28,7 +28,7 @@ public sealed class DatabaseInitializerTests
         Assert.Single(ws.PublishedEvents);
         var evt = ws.PublishedEvents[0];
         Assert.Equal(DomainEventTypes.SystemDatabaseInitialized, evt.EventType);
-        Assert.Equal("2.0", evt.SchemaVersion);
+        Assert.Equal("3.0", evt.SchemaVersion);
         Assert.Equal(DomainEventSources.DatabaseInitializer, evt.Source);
         Assert.Equal(true, evt.Payload["isFirstLaunch"]);
         Assert.Equal(8, evt.Payload["tableCount"]);

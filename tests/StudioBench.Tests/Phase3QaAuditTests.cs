@@ -853,13 +853,52 @@ public sealed class Phase3QaAuditTests
         Assert.True(invoiceService.VoidInvoice(voidTarget.Id, "Void check").IsSuccess);
         Assert.True(studioService.RestoreDatabaseBackup(backupFile).IsSuccess);
 
+        var databaseHealthService = ws.CreateDatabaseHealthService();
+        Assert.True(databaseHealthService.VerifyFirstLaunchSetup().Data!.Passed);
+        var diagnosticsService = new AppDiagnosticsService(
+            databaseHealthService,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger,
+            ws.LogPath);
+        Assert.True(diagnosticsService.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest
+        {
+            OutputPath = Path.Combine(ws.RootDirectory, "audit-diagnostics.zip")
+        }).IsSuccess);
+
+        var stage3Client = clientService.CreateClient(new CreateClientRequest
+        {
+            FullName = "Stage 3 Export Client"
+        }).Data!;
+        _ = invoiceService.CreateInvoice(new CreateInvoiceRequest
+        {
+            ClientId = stage3Client.Id,
+            IssueDate = ws.DateProvider.Today,
+            DueDate = ws.DateProvider.Today.AddDays(10),
+            Status = CreateInvoiceStatus.Unpaid,
+            Items = [new InvoiceItemInput { Description = "Revenue", Quantity = 1, UnitPrice = 10m }]
+        });
+        var reportExportService = new ReportExportService(
+            invoiceService,
+            clientService,
+            projectService,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        Assert.True(reportExportService.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = ws.DateProvider.Today,
+            ToDate = ws.DateProvider.Today,
+            OutputPath = Path.Combine(ws.RootDirectory, "audit-revenue.csv")
+        }).IsSuccess);
+
         var observedTypes = ws.PublishedEvents.Select(e => e.EventType).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(25, DomainEventTypes.All.Count);
+        Assert.Equal(28, DomainEventTypes.All.Count);
         var missingEvents = DomainEventTypes.All.Except(observedTypes).ToList();
         Assert.Empty(missingEvents);
 
         // Verify all 10 canonical ErrorCodes and confirm clean user messages (no raw stack traces).
-        Assert.Equal(10, ErrorCodes.All.Count);
+        Assert.Equal(12, ErrorCodes.All.Count);
         var observedErrors = new List<(string Code, string Message)>();
 
         void RecordFailure<T>(ServiceResult<T> failure)
@@ -899,6 +938,18 @@ public sealed class Phase3QaAuditTests
 
         RecordFailure(invoiceService.IssueInvoice(activeInv.Id)); // ERR_INVALID_STATE_TRANSITION
         RecordFailure(studioService.RestoreDatabaseBackup(Path.Combine(ws.RootDirectory, "missing-backup.db"))); // ERR_INVALID_BACKUP_FILE
+        RecordFailure(reportExportService.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = ws.DateProvider.Today,
+            ToDate = ws.DateProvider.Today.AddDays(-1),
+            OutputPath = Path.Combine(ws.RootDirectory, "invalid-range.csv")
+        })); // ERR_INVALID_DATE_RANGE
+        RecordFailure(reportExportService.ExportRevenueCsv(new ExportRevenueCsvRequest
+        {
+            FromDate = new DateOnly(1990, 1, 1),
+            ToDate = new DateOnly(1990, 1, 2),
+            OutputPath = Path.Combine(ws.RootDirectory, "empty-range.csv")
+        })); // ERR_EMPTY_EXPORT_DATASET
 
         // Trigger ERR_DATABASE_LOCKED via exclusive transaction + short timeout factory.
         var shortFactory = new SqliteConnectionFactory(ws.DatabasePath, busyTimeoutMs: 80, commandTimeoutSeconds: 2);
@@ -941,6 +992,8 @@ public sealed class Phase3QaAuditTests
         Assert.Contains(ErrorCodes.InvalidStateTransition, activeCodesCovered);
         Assert.Contains(ErrorCodes.InvalidBackupFile, activeCodesCovered);
         Assert.Contains(ErrorCodes.DatabaseLocked, activeCodesCovered);
+        Assert.Contains(ErrorCodes.InvalidDateRange, activeCodesCovered);
+        Assert.Contains(ErrorCodes.EmptyExportDataset, activeCodesCovered);
         Assert.Contains(ErrorCodes.StorageIo, activeCodesCovered);
 
         // Verify schema constraints backing ERR_DUPLICATE_INVOICE_NO and reserved ERR_ENTITY_IN_USE.

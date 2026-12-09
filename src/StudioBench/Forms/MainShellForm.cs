@@ -24,6 +24,9 @@ public sealed class MainShellForm : Form
     private readonly IProjectService _projectService;
     private readonly IInvoiceService _invoiceService;
     private readonly IPdfExportService _pdfExportService;
+    private readonly IReportExportService? _reportExportService;
+    private readonly IAppDiagnosticsService? _appDiagnosticsService;
+    private readonly IDatabaseHealthService? _databaseHealthService;
     private readonly IDashboardService _dashboardService;
     private readonly IAppBootstrapService _bootstrapService;
     private readonly IDateProvider _dateProvider;
@@ -101,7 +104,10 @@ public sealed class MainShellForm : Form
         IProjectService? projectService = null,
         IInvoiceService? invoiceService = null,
         IPdfExportService? pdfExportService = null,
-        IDateProvider? dateProvider = null)
+        IDateProvider? dateProvider = null,
+        IReportExportService? reportExportService = null,
+        IAppDiagnosticsService? appDiagnosticsService = null,
+        IDatabaseHealthService? databaseHealthService = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -115,6 +121,9 @@ public sealed class MainShellForm : Form
         _projectService = projectService ?? new FallbackProjectService();
         _invoiceService = invoiceService ?? new FallbackInvoiceService();
         _pdfExportService = pdfExportService ?? new FallbackPdfExportService();
+        _reportExportService = reportExportService;
+        _appDiagnosticsService = appDiagnosticsService;
+        _databaseHealthService = databaseHealthService;
         _dashboardService = dashboardService;
         _bootstrapService = bootstrapService;
         _dateProvider = dateProvider ?? new SystemDateProvider();
@@ -230,8 +239,24 @@ public sealed class MainShellForm : Form
         _dashboardView = new DashboardView(_dashboardService, _studioService, _eventBus, _invoiceService);
         _clientsView = new ClientsView(_clientService, _eventBus, _studioService);
         _projectsView = new ProjectsView(_projectService, _clientService, _studioService, _eventBus);
-        _invoicesView = new InvoicesView(_invoiceService, _pdfExportService, _clientService, _projectService, _eventBus, _dateProvider, _studioService);
-        _settingsView = new SettingsView(_studioService, _bootstrapService, _eventBus, _themeManager, _logger, assetsDirectory);
+        _invoicesView = new InvoicesView(
+            _invoiceService,
+            _pdfExportService,
+            _clientService,
+            _projectService,
+            _eventBus,
+            _dateProvider,
+            _studioService,
+            _reportExportService);
+        _settingsView = new SettingsView(
+            _studioService,
+            _bootstrapService,
+            _eventBus,
+            _themeManager,
+            _logger,
+            assetsDirectory,
+            _appDiagnosticsService,
+            _databaseHealthService);
 
         _dashboardView.DrillDownRequested += (_, target) => TryNavigateTo(target.ViewKey, target.Preset);
         _dashboardView.QuickAddClientRequested += (_, _) =>

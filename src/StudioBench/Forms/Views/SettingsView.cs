@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using StudioBench.Contracts;
+using StudioBench.Data;
 using StudioBench.Models;
 using StudioBench.UI;
 
@@ -14,6 +15,8 @@ public sealed class SettingsView : UserControl, IThemeableView
 {
     private readonly IStudioService _studioService;
     private readonly IAppBootstrapService _bootstrapService;
+    private readonly IAppDiagnosticsService? _appDiagnosticsService;
+    private readonly IDatabaseHealthService? _databaseHealthService;
     private readonly IEventBus _eventBus;
     private readonly ThemeManager _themeManager;
     private readonly IAppLogger _logger;
@@ -54,8 +57,13 @@ public sealed class SettingsView : UserControl, IThemeableView
     private readonly Panel _dbRule = new();
     private readonly Label _dbPathLabel = new();
     private readonly Label _dbScopeNoteLabel = new();
+    private readonly Label _appVersionLabel = new();
+    private readonly Label _selfCheckResultLabel = new();
+    private readonly Label _diagnosticsResultLabel = new();
     private readonly MonochromeButton _backupDbBtn = new() { Text = "backup database ↗", Kind = MonochromeButtonKind.Secondary };
     private readonly MonochromeButton _restoreDbBtn = new() { Text = "restore database →", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _exportDiagnosticsBtn = new() { Text = "export diagnostics ↗", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _firstLaunchCheckBtn = new() { Text = "run first-launch check", Kind = MonochromeButtonKind.Secondary };
     private readonly Label _backupResultLabel = new();
 
     private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
@@ -64,6 +72,7 @@ public sealed class SettingsView : UserControl, IThemeableView
     private string? _stagedLogoPath;
     private Image? _logoImage;
     private bool _loadingProfile;
+    private string? _diagnosticsOutputPathOverride;
 
     public SettingsView(
         IStudioService studioService,
@@ -71,7 +80,9 @@ public sealed class SettingsView : UserControl, IThemeableView
         IEventBus eventBus,
         ThemeManager themeManager,
         IAppLogger logger,
-        string? assetsDirectory = null)
+        string? assetsDirectory = null,
+        IAppDiagnosticsService? appDiagnosticsService = null,
+        IDatabaseHealthService? databaseHealthService = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(bootstrapService);
@@ -81,6 +92,8 @@ public sealed class SettingsView : UserControl, IThemeableView
 
         _studioService = studioService;
         _bootstrapService = bootstrapService;
+        _appDiagnosticsService = appDiagnosticsService;
+        _databaseHealthService = databaseHealthService;
         _eventBus = eventBus;
         _themeManager = themeManager;
         _logger = logger;
@@ -202,7 +215,7 @@ public sealed class SettingsView : UserControl, IThemeableView
         _dbRule.Dock = DockStyle.Top;
         _dbRule.Height = 1;
 
-        var dbPanel = new Panel { Dock = DockStyle.Top, Height = 136, Padding = new Padding(0, 10, 0, 8) };
+        var dbPanel = new Panel { Dock = DockStyle.Top, Height = 280, Padding = new Padding(0, 10, 0, 8) };
         _dbPathLabel.Location = new Point(0, 10);
         _dbPathLabel.Size = new Size(650, 20);
         _dbPathLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -213,15 +226,45 @@ public sealed class SettingsView : UserControl, IThemeableView
         _dbScopeNoteLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _dbScopeNoteLabel.Text = "Note: .db database backups export SQLite records only and do not bundle ui-prefs.json or external logo asset files.";
 
+        _appVersionLabel.Location = new Point(0, 68);
+        _appVersionLabel.Size = new Size(650, 20);
+        _appVersionLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _appVersionLabel.AutoEllipsis = true;
+        _appVersionLabel.Text = "APP VERSION: unavailable";
+
+        _exportDiagnosticsBtn.Size = new Size(176, 34);
+        _exportDiagnosticsBtn.AccessibleName = "Export diagnostics";
+        _exportDiagnosticsBtn.Location = new Point(0, 94);
+        _exportDiagnosticsBtn.Enabled = _appDiagnosticsService is not null;
+        _exportDiagnosticsBtn.Click += (_, _) => PromptAndExportDiagnostics();
+
+        _firstLaunchCheckBtn.Size = new Size(190, 34);
+        _firstLaunchCheckBtn.AccessibleName = "Run first-launch self-check";
+        _firstLaunchCheckBtn.Location = new Point(190, 94);
+        _firstLaunchCheckBtn.Enabled = _databaseHealthService is not null;
+        _firstLaunchCheckBtn.Click += (_, _) => ExecuteFirstLaunchCheck();
+
+        _selfCheckResultLabel.Location = new Point(0, 132);
+        _selfCheckResultLabel.Size = new Size(650, 42);
+        _selfCheckResultLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _selfCheckResultLabel.AutoEllipsis = true;
+        _selfCheckResultLabel.Visible = false;
+
+        _diagnosticsResultLabel.Location = new Point(0, 176);
+        _diagnosticsResultLabel.Size = new Size(650, 22);
+        _diagnosticsResultLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _diagnosticsResultLabel.AutoEllipsis = true;
+        _diagnosticsResultLabel.Visible = false;
+
         _backupDbBtn.Size = new Size(176, 34);
-        _backupDbBtn.Location = new Point(0, 72);
+        _backupDbBtn.Location = new Point(0, 204);
         _backupDbBtn.Click += (_, _) => PromptAndExportBackup();
 
         _restoreDbBtn.Size = new Size(176, 34);
-        _restoreDbBtn.Location = new Point(190, 72);
+        _restoreDbBtn.Location = new Point(190, 204);
         _restoreDbBtn.Click += (_, _) => PromptAndRestoreBackup();
 
-        _backupResultLabel.Location = new Point(0, 112);
+        _backupResultLabel.Location = new Point(0, 244);
         _backupResultLabel.Size = new Size(650, 22);
         _backupResultLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _backupResultLabel.AutoEllipsis = true;
@@ -229,6 +272,11 @@ public sealed class SettingsView : UserControl, IThemeableView
 
         dbPanel.Controls.Add(_dbPathLabel);
         dbPanel.Controls.Add(_dbScopeNoteLabel);
+        dbPanel.Controls.Add(_appVersionLabel);
+        dbPanel.Controls.Add(_exportDiagnosticsBtn);
+        dbPanel.Controls.Add(_firstLaunchCheckBtn);
+        dbPanel.Controls.Add(_selfCheckResultLabel);
+        dbPanel.Controls.Add(_diagnosticsResultLabel);
         dbPanel.Controls.Add(_backupDbBtn);
         dbPanel.Controls.Add(_restoreDbBtn);
         dbPanel.Controls.Add(_backupResultLabel);
@@ -328,6 +376,7 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     public void LoadFromBackend()
     {
+        LoadAppVersion();
         var runtimeInfo = _bootstrapService.GetRuntimeInfo();
         if (runtimeInfo.IsSuccess && runtimeInfo.Data is not null)
         {
@@ -433,6 +482,17 @@ public sealed class SettingsView : UserControl, IThemeableView
         _dbPathLabel.ForeColor = palette.Ink;
         _dbScopeNoteLabel.Font = typography.SmallUI;
         _dbScopeNoteLabel.ForeColor = palette.Gray500;
+        _appVersionLabel.Font = typography.MicroLabel;
+        _appVersionLabel.ForeColor = palette.Ink;
+        _appVersionLabel.BackColor = palette.Background;
+        _selfCheckResultLabel.Font = typography.MicroLabel;
+        _selfCheckResultLabel.ForeColor = palette.Ink;
+        _selfCheckResultLabel.BackColor = palette.Background;
+        _diagnosticsResultLabel.Font = typography.MicroLabel;
+        _diagnosticsResultLabel.ForeColor = palette.Ink;
+        _diagnosticsResultLabel.BackColor = palette.Background;
+        _exportDiagnosticsBtn.ApplyTheme(palette, typography);
+        _firstLaunchCheckBtn.ApplyTheme(palette, typography);
         _backupDbBtn.ApplyTheme(palette, typography);
         _restoreDbBtn.ApplyTheme(palette, typography);
         _backupResultLabel.Font = typography.MicroLabel;
@@ -533,6 +593,137 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     internal ServiceResult<SystemHealth> RestoreBackupForTest(string sourceBackupPath) =>
         RestoreBackupInternal(sourceBackupPath);
+
+    internal ServiceResult<FirstLaunchVerificationResult> ExecuteFirstLaunchCheckForTest() =>
+        ExecuteFirstLaunchCheck();
+
+    internal string AppVersionTextForTest => _appVersionLabel.Text;
+
+    internal string SelfCheckResultTextForTest => _selfCheckResultLabel.Text;
+
+    internal string DiagnosticsResultTextForTest => _diagnosticsResultLabel.Text;
+
+    internal void TriggerFirstLaunchCheckForTest() => _firstLaunchCheckBtn.PerformClick();
+
+    internal void TriggerDiagnosticsExportForTest(string outputPath)
+    {
+        _diagnosticsOutputPathOverride = outputPath;
+        try
+        {
+            _exportDiagnosticsBtn.PerformClick();
+        }
+        finally
+        {
+            _diagnosticsOutputPathOverride = null;
+        }
+    }
+
+    internal ServiceResult<ExportResult> ExecuteDiagnosticsExportForTest(string outputPath) =>
+        ApplyDiagnosticsExportResult(_appDiagnosticsService?.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest
+        {
+            OutputPath = outputPath
+        }) ?? ServiceResult<ExportResult>.Fail(
+            ErrorCodes.StorageIo,
+            "Diagnostics service is unavailable."));
+
+    private void LoadAppVersion()
+    {
+        if (_appDiagnosticsService is null)
+        {
+            return;
+        }
+
+        var result = _appDiagnosticsService.GetAppVersionInfo();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _appVersionLabel.Text = $"APP VERSION UNAVAILABLE: {result.Error?.Message}";
+            return;
+        }
+
+        _appVersionLabel.Text =
+            $"APP VERSION {result.Data.AppVersion} · {result.Data.RuntimeTarget} · " +
+            $"{result.Data.DeploymentMode} · DB SCHEMA {result.Data.SchemaVersion}";
+    }
+
+    private ServiceResult<FirstLaunchVerificationResult> ExecuteFirstLaunchCheck()
+    {
+        if (_databaseHealthService is null)
+        {
+            return ServiceResult<FirstLaunchVerificationResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Database verification service is unavailable.");
+        }
+
+        var result = _databaseHealthService.VerifyFirstLaunchSetup();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _selfCheckResultLabel.Text = $"SELF-CHECK FAILED: {result.Error?.Message}";
+        }
+        else if (result.Data.Passed)
+        {
+            _selfCheckResultLabel.Text = "FIRST-LAUNCH SELF-CHECK PASSED · DATABASE READY";
+        }
+        else
+        {
+            var checks = new[]
+            {
+                result.Data.DatabaseFileCreated ? null : "database file",
+                result.Data.ForeignKeysEnabled ? null : "foreign keys",
+                result.Data.IntegrityCheckOk ? null : "integrity",
+                result.Data.TableCount == ReferenceSchemaValidator.ExpectedTableCount ? null : "table count",
+                result.Data.StudioProfileSeeded ? null : "studio profile"
+            }.Where(check => check is not null);
+            _selfCheckResultLabel.Text = $"SELF-CHECK NEEDS ATTENTION: {string.Join(", ", checks)}";
+        }
+
+        _selfCheckResultLabel.Visible = true;
+        return result;
+    }
+
+    private void PromptAndExportDiagnostics()
+    {
+        if (_diagnosticsOutputPathOverride is not null)
+        {
+            var testResult = _appDiagnosticsService?.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest
+            {
+                OutputPath = _diagnosticsOutputPathOverride
+            }) ?? ServiceResult<ExportResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Diagnostics service is unavailable.");
+            _ = ApplyDiagnosticsExportResult(testResult);
+            return;
+        }
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Export StudioBench Diagnostics",
+            Filter = "Diagnostics bundle (*.zip)|*.zip|Text report (*.txt)|*.txt|Log report (*.log)|*.log",
+            DefaultExt = "zip",
+            FileName = $"StudioBench-Diagnostics-{DateTime.Now:yyyyMMdd}.zip",
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+        {
+            var result = _appDiagnosticsService?.ExportDiagnosticsBundle(new ExportDiagnosticsBundleRequest
+            {
+                OutputPath = dialog.FileName
+            }) ?? ServiceResult<ExportResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Diagnostics service is unavailable.");
+            _ = ApplyDiagnosticsExportResult(result);
+        }
+    }
+
+    private ServiceResult<ExportResult> ApplyDiagnosticsExportResult(ServiceResult<ExportResult> result)
+    {
+        _diagnosticsResultLabel.Text = result.IsSuccess && result.Data is not null
+            ? $"DIAGNOSTICS EXPORTED: {result.Data.OutputPath} ({result.Data.BytesWritten:N0} BYTES)"
+            : $"DIAGNOSTICS EXPORT FAILED: {result.Error?.Message}";
+        _diagnosticsResultLabel.Visible = true;
+        return result;
+    }
 
     private void PromptAndExportBackup()
     {
