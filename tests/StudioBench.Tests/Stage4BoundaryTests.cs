@@ -212,7 +212,9 @@ public sealed class Stage4BoundaryTests
         }
 
         workspace.PublishedEvents.Clear();
+        var liveBefore = File.ReadAllBytes(workspace.DatabasePath);
         var result = studio.RestoreDatabaseBackup(backup);
+        Assert.Equal(liveBefore, File.ReadAllBytes(workspace.DatabasePath));
         Assert.Equal(ErrorCodes.InvalidBackupFile, result.Error?.ErrorCode);
         Assert.Equal(invoice.InvoiceNumber, workspace.CreateInvoiceService().GetInvoiceById(invoice.Id).Data!.InvoiceNumber);
         Assert.DoesNotContain(workspace.PublishedEvents, e => e.EventType == DomainEventTypes.StudioDatabaseRestored);
@@ -243,6 +245,13 @@ public sealed class Stage4BoundaryTests
 
         workspace.DateProvider.Today = request.DueDate.AddDays(2);
         Assert.Equal(2, workspace.CreateInvoiceService().RefreshOverdueStatuses().Data);
+        using var connection = workspace.ConnectionFactory.OpenReadOnlyConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT LastOverdueAlertDate FROM Invoices;";
+        using var alerts = command.ExecuteReader();
+        Assert.True(alerts.Read());
+        Assert.Equal("2026-06-17", alerts.GetString(0));
+        Assert.False(alerts.Read());
         Assert.Equal(0, invoices.RefreshOverdueStatuses().Data);
     }
 
@@ -358,9 +367,13 @@ public sealed class Stage4BoundaryTests
 
         request.OutputPath = Path.Combine(workspace.RootDirectory, "empty.csv");
         request.ToDate = invoice.IssueDate.AddDays(-1);
-        Assert.Equal(ErrorCodes.InvalidDateRange, exporter.ExportRevenueCsv(request).Error?.ErrorCode);
+        var invalid = exporter.ExportRevenueCsv(request).Error!;
+        Assert.Equal(ErrorCodes.InvalidDateRange, invalid.ErrorCode);
+        Assert.Equal(ValidationRuleCodes.DateOrder, Assert.Single(invalid.FieldErrors!).Rule);
         request.FromDate = request.ToDate;
-        Assert.Equal(ErrorCodes.EmptyExportDataset, exporter.ExportRevenueCsv(request).Error?.ErrorCode);
+        var empty = exporter.ExportRevenueCsv(request).Error!;
+        Assert.Equal(ErrorCodes.EmptyExportDataset, empty.ErrorCode);
+        Assert.Equal("EMPTY_DATASET", Assert.Single(empty.FieldErrors!).Rule);
         Assert.False(File.Exists(request.OutputPath));
     }
 
@@ -446,6 +459,33 @@ public sealed class Stage4BoundaryTests
         });
         Assert.True(result.IsSuccess, result.Error?.Message);
         Assert.Contains($",\"{escaped}\",", File.ReadAllText(output), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(999999999, true)]
+    [InlineData(1000000000, false)]
+    public void SqliteProjectRateBounds_BT_NUM_01(int cents, bool accepted)
+    {
+        using var workspace = CreateWorkspace();
+        var clientId = CreateClient(workspace);
+        using var connection = workspace.ConnectionFactory.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Projects (ClientId, Title, AgreedRate, CreatedAt)
+            VALUES ($clientId, 'Rate boundary', $rate, '2026-06-15T00:00:00Z');
+            """;
+        command.Parameters.AddWithValue("$clientId", clientId);
+        command.Parameters.AddWithValue("$rate", cents);
+        if (accepted)
+        {
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        else
+        {
+            Assert.Equal(275, Assert.Throws<SqliteException>(() => command.ExecuteNonQuery()).SqliteExtendedErrorCode);
+        }
     }
 
     private static async Task<T[]> Race<T>(Func<T> first, Func<T> second)

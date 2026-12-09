@@ -169,7 +169,6 @@ public sealed class DatabaseInitializerTests
         File.WriteAllText(stagedPath, "Unverified replacement");
         var original = new FileInfo(ws.DatabasePath);
 
-
         var markerPath = RestoreRecoveryGuard.GetMarkerPath(ws.DatabasePath);
         File.WriteAllText(
             markerPath,
