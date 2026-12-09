@@ -53,13 +53,16 @@
 - [ ] All 28 events in [[Contracts/Stage 3/events_stage_3|events_stage_3.md]] conform to [[Contracts/Stage 3/events_schema_stage_3|events_schema_stage_3.md]] and `IEventBus` (`InMemoryEventBus`) rules
 - [ ] All 12 error codes in [[Contracts/Stage 3/validation_requirements_stage_3|validation_requirements_stage_3.md]] handled gracefully without raw exceptions
 - [ ] Clean-PC installer RC test (`StudioBench-Setup-v1.0.0-rc.exe` + `CloseApplications=yes` reinstall-over-data check) in Phase 3–4 `Docs/` deliverable `packaging-and-installer-stage-3.md` passed with zero manual DB steps (verified against `release-and-deployment-stage-3.md`)
-- [ ] Phase 3–4 `Docs/` deliverable `user-manual-stage-3.md` updated with final [[Docs/CodeAnastasyaMinimal|CodeAnastasyaMinimal.md]]-styled UI screenshots and committed under `Docs/` in `StudioBench` (`Efren Pongase` `@tuboa2`), passing Stage 3 RC readiness into Stage 4 GA (`v1.0.0`)
+- [ ] Phase 3–4 `Docs/` deliverable [[Docs/user-manual-stage-3|RC app walkthrough]] and [[Docs/05-User-Manual/user-manual|user manual with the installed dashboard screenshot]] verified and committed under `Docs/` in `StudioBench` (`Efren Pongase` `@tuboa2`), passing Stage 3 RC readiness into Stage 4 GA (`v1.0.0`)
 - [ ] Gate B RC Sign-Off `(Pending)`:
   - Project Lead, Frontend & Backend `(Pending)`: `Reenznly` (`@rnznly`)
   - Backend `(Pending)`: `Sam Hambunan` (`@SamHambunan`)
   - Backend, QA & Documentation `(Pending)`: `Efren Pongase` (`@tuboa2`)
 
 ## Related Documents
+- [[Docs/05-User-Manual/user-manual|User manual]] and [[Docs/user-manual-stage-3|App usage and RC walkthrough]]
+- [[Docs/packaging-and-installer-stage-3|Packaging and installation]] and [[Docs/release-and-deployment-stage-3|Release and deployment]]
+- [v1.0.0-rc release destination](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0-rc)
 - **Index:** [[StudioBench Index|StudioBench Index]]
 - **Upstream Stage 2:** [[Contracts/Stage 2/handoff_stage_2|Stage 2 Handoff Protocol]]
 - **Peer Stage 3:** [[Contracts/Stage 3/contracts_stage_3|contracts_stage_3.md]], [[Contracts/Stage 3/openapi_stage_3|openapi_stage_3.md]], [[Contracts/Stage 3/events_stage_3|events_stage_3.md]], [[Contracts/Stage 3/events_schema_stage_3|events_schema_stage_3.md]], [[Contracts/Stage 3/validation_requirements_stage_3|validation_requirements_stage_3.md]], [[Contracts/Stage 3/examples_stage_3|examples_stage_3.md]]

@@ -1020,10 +1020,14 @@ public sealed class Phase3QaAuditTests
         // Trigger ERR_STORAGE_IO via locked PDF target path.
         var lockedPdf = Path.Combine(ws.RootDirectory, "locked.pdf");
         File.WriteAllBytes(lockedPdf, [1, 2, 3]);
+        var pdfSuccessEventsBefore = ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoicePdfExported);
         using (var pdfLock = new FileStream(lockedPdf, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             RecordFailure(pdfService.ExportInvoicePdf(activeInv.Id, lockedPdf)); // ERR_STORAGE_IO
         }
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(lockedPdf));
+        Assert.Equal(pdfSuccessEventsBefore, ws.PublishedEvents.Count(e => e.EventType == DomainEventTypes.InvoicePdfExported));
 
         var activeCodesCovered = observedErrors.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
         Assert.Contains(ErrorCodes.ValidationFailed, activeCodesCovered);

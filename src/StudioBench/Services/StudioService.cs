@@ -240,7 +240,12 @@ public sealed class StudioService : IStudioService
         }
     }
 
-    public ServiceResult<SystemHealth> RestoreDatabaseBackup(string sourceBackupPath)
+    public ServiceResult<SystemHealth> RestoreDatabaseBackup(string sourceBackupPath) =>
+        RestoreDatabaseBackup(sourceBackupPath, additionalPostSwapCheck: null);
+
+    internal ServiceResult<SystemHealth> RestoreDatabaseBackup(
+        string sourceBackupPath,
+        Func<string, string?>? additionalPostSwapCheck)
     {
         var fieldErrors = P2BValidators.ValidateRestorePath(
             sourceBackupPath,
@@ -325,7 +330,8 @@ public sealed class StudioService : IStudioService
             TryDeleteBestEffort($"{livePath}-wal");
             TryDeleteBestEffort($"{livePath}-shm");
 
-            var postSwapError = ValidateDatabaseCandidate(livePath, referenceSchemaSql, expectedChecksum);
+            var postSwapError = ValidateDatabaseCandidate(livePath, referenceSchemaSql, expectedChecksum)
+                ?? additionalPostSwapCheck?.Invoke(livePath);
             if (postSwapError is not null)
             {
                 _logger?.LogError($"Post-swap restore verification failed: {postSwapError}");

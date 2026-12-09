@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\fixtures\benchmark.sql" Link="Fixtures\benchmark.sql" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\StudioBench\StudioBench.csproj" />
   </ItemGroup>
 

@@ -43,6 +43,9 @@
 - [ ] `(Pending)` **Final Defense Exit Gate Sign-Off:** `Reenznly` (`@rnznly`) · `Sam Hambunan` (`@SamHambunan`) · `Efren Pongase` (`@tuboa2`)
 
 ## Related Documents
+- [[Docs/05-User-Manual/user-manual|User manual]] and [[Docs/user-manual-stage-3|App usage and RC walkthrough]]
+- [[Docs/packaging-and-installer-stage-3|Packaging and installation]] and [[Docs/release-and-deployment-stage-3|Release and deployment]]
+- [v1.0.0 release destination](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0)
 - **Index:** [[StudioBench Index|StudioBench Index]]
 - **Upstream Stage 3:** [[Contracts/Stage 3/handoff_stage_3|handoff_stage_3.md]]
 - **Peer Stage 4:** [[Contracts/Stage 4/contracts_stage_4|contracts_stage_4.md]], [[Contracts/Stage 4/openapi_stage_4|openapi_stage_4.md]], [[Contracts/Stage 4/events_stage_4|events_stage_4.md]], [[Contracts/Stage 4/events_schema_stage_4|events_schema_stage_4.md]], [[Contracts/Stage 4/validation_requirements_stage_4|validation_requirements_stage_4.md]], [[Contracts/Stage 4/boundary_tests_stage_4|boundary_tests_stage_4.md]], [[Contracts/Stage 4/examples_stage_4|examples_stage_4.md]]

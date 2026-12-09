@@ -95,7 +95,15 @@ public sealed class DatabaseInitializerTests
     public void Initialize_RefusesNewerDatabaseVersion_WithoutModifyingBytesOrEmittingEvent(int version)
     {
         using var ws = new TestWorkspace();
-        CreateCustomSqliteFile(ws.DatabasePath, $"CREATE TABLE FutureNote (Id INT); PRAGMA user_version = {version};");
+        Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
+        using (var connection = ws.ConnectionFactory.OpenConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"PRAGMA user_version = {version};";
+            command.ExecuteNonQuery();
+        }
+
+        ws.PublishedEvents.Clear();
         var hashBefore = FileSha256(ws.DatabasePath);
 
         var result = ws.DatabaseInitializer.Initialize();
@@ -144,30 +152,40 @@ public sealed class DatabaseInitializerTests
         Assert.Equal(hashBefore, FileSha256(ws.DatabasePath));
     }
 
-    [Fact]
-    public void Initialize_RecoversInterruptedRestoreMarker_BeforeOpeningDatabase()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Initialize_RecoversInterruptedRestoreMarker_BeforeOpeningDatabase(bool swapStarted)
     {
         using var ws = new TestWorkspace();
         Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
 
-        // Seed a recognizable client on the live DB, then save it as rollback backup while simulating partial swap.
+        // Persist the marker and interrupt restore on either side of the file replacement.
         var clientService = ws.CreateClientService();
         Assert.True(clientService.CreateClient(new CreateClientRequest { FullName = "Restored Original" }).IsSuccess);
 
         var rollbackPath = Path.Combine(ws.RootDirectory, "live.rollback.tmp");
-        File.Copy(ws.DatabasePath, rollbackPath);
+        var stagedPath = Path.Combine(ws.RootDirectory, "stage.tmp");
+        File.WriteAllText(stagedPath, "Unverified replacement");
+        var original = new FileInfo(ws.DatabasePath);
 
-        // Overwrite live path with bogus temp data + place an uncompleted marker.
-        File.WriteAllText(ws.DatabasePath, "corrupted during interrupted replace");
         var markerPath = RestoreRecoveryGuard.GetMarkerPath(ws.DatabasePath);
         File.WriteAllText(
             markerPath,
             JsonSerializer.Serialize(new RestoreRecoveryGuard.RestoreRecoveryMarker
             {
                 OriginalLivePath = ws.DatabasePath,
+                OriginalLength = original.Length,
+                OriginalLastWriteUtc = original.LastWriteTimeUtc,
+                StagedPath = stagedPath,
                 RollbackBackupPath = rollbackPath,
                 Completed = false
             }));
+
+        if (swapStarted)
+        {
+            File.Replace(stagedPath, ws.DatabasePath, rollbackPath);
+        }
 
         ws.PublishedEvents.Clear();
         var reinit = ws.DatabaseInitializer.Initialize();
@@ -175,6 +193,7 @@ public sealed class DatabaseInitializerTests
         Assert.True(reinit.IsSuccess);
         Assert.False(File.Exists(markerPath));
         Assert.False(File.Exists(rollbackPath));
+        Assert.False(File.Exists(stagedPath));
 
         var clients = clientService.ListClients();
         Assert.True(clients.IsSuccess);
@@ -243,8 +262,12 @@ public sealed class DatabaseInitializerTests
         }
     }
 
-    [Fact]
-    public void Initialize_RefusesAlteredSchemaMigrationChecksum_WithoutModifyingBytesOrEmittingEvent()
+    [Theory]
+    [InlineData(63, 'a')]
+    [InlineData(64, '0')]
+    [InlineData(65, 'a')]
+    [InlineData(64, 'g')]
+    public void Initialize_RefusesAlteredSchemaMigrationChecksum_WithoutModifyingBytesOrEmittingEvent(int length, char digit)
     {
         using var ws = new TestWorkspace();
         Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
@@ -254,7 +277,7 @@ public sealed class DatabaseInitializerTests
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = "UPDATE SchemaMigrations SET Checksum = @bad WHERE Version = 1;";
-            cmd.Parameters.AddWithValue("@bad", new string('0', 64));
+            cmd.Parameters.AddWithValue("@bad", new string(digit, length));
             cmd.ExecuteNonQuery();
         }
 

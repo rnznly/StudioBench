@@ -44,7 +44,13 @@ internal sealed class TestWorkspace : IDisposable
         DateProvider = new FakeDateProvider(today, utcNow);
         Logger = new AppLogger(LogPath, DateProvider);
         EventBus = new InMemoryEventBus(Logger);
-        _subscription = EventBus.SubscribeAll(PublishedEvents.Add);
+        _subscription = EventBus.SubscribeAll(domainEvent =>
+        {
+            lock (PublishedEvents)
+            {
+                PublishedEvents.Add(domainEvent);
+            }
+        });
 
         ConnectionFactory = new SqliteConnectionFactory(DatabasePath);
         DatabaseInitializer = new DatabaseInitializer(ConnectionFactory, EventBus, DateProvider, Logger);

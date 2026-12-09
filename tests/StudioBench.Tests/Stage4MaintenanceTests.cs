@@ -72,7 +72,7 @@ public sealed class Stage4MaintenanceTests
         var failingStep3 = new SchemaMigrationDefinition(
             3,
             "003_AddClientTaxColumn",
-            "ALTER TABLE Invoices ADD COLUMN TotalAmount INTEGER;");
+            "CREATE TABLE MigrationProbe (Id INTEGER); ALTER TABLE Invoices ADD COLUMN TotalAmount INTEGER;");
         var failingService = new MigrationService(
             ws.ConnectionFactory,
             ws.EventBus,
@@ -84,7 +84,22 @@ public sealed class Stage4MaintenanceTests
         var failed = failingService.ApplyPendingMigrations();
         Assert.False(failed.IsSuccess);
         Assert.Equal(ErrorCodes.MigrationFailed, failed.Error!.ErrorCode);
-        Assert.True(File.Exists(Path.Combine(backupsDir, "pre-v3.db")));
+        var backup = new SqliteConnectionFactory(Path.Combine(backupsDir, "pre-v3.db"));
+        using (var connection = backup.OpenReadOnlyConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA integrity_check;";
+            Assert.Equal("ok", command.ExecuteScalar());
+            command.CommandText = "SELECT MAX(Version) FROM SchemaMigrations;";
+            Assert.Equal(2L, command.ExecuteScalar());
+        }
+
+        using (var connection = ws.ConnectionFactory.OpenReadOnlyConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name = 'MigrationProbe';";
+            Assert.Equal(0L, command.ExecuteScalar());
+        }
 
         var postFailStatus = failingService.ListSchemaMigrations();
         Assert.True(postFailStatus.IsSuccess);
@@ -93,6 +108,7 @@ public sealed class Stage4MaintenanceTests
 
         var failedEvt = Assert.Single(ws.PublishedEvents, e => e.EventType == DomainEventTypes.SystemMigrationFailed);
         Assert.Equal(DomainEventSources.MigrationService, failedEvt.Source);
+        Assert.Equal("4.0", failedEvt.SchemaVersion);
         Assert.Equal(2, Assert.IsType<int>(failedEvt.Payload["fromVersion"]));
         Assert.Equal(3, Assert.IsType<int>(failedEvt.Payload["targetVersion"]));
         Assert.Equal("003_AddClientTaxColumn", failedEvt.Payload["failedMigrationName"]);
@@ -158,6 +174,12 @@ public sealed class Stage4MaintenanceTests
         using var ws = new TestWorkspace(today: new DateOnly(2026, 6, 15));
         Assert.True(ws.DatabaseInitializer.Initialize().IsSuccess);
 
+        Assert.True(ws.CreateStudioService().UpdateProfile(new UpdateStudioProfileRequest
+        {
+            StudioName = "Live Production Studio",
+            OwnerName = "Live Owner",
+            CurrencySymbol = "PHP"
+        }).IsSuccess);
         var liveClients = ws.CreateClientService();
         var liveClient = liveClients.CreateClient(new CreateClientRequest
         {
@@ -173,6 +195,8 @@ public sealed class Stage4MaintenanceTests
             Status = CreateInvoiceStatus.Unpaid,
             Items = [new InvoiceItemInput { Description = "Live Work", Quantity = 1, UnitPrice = 999m }]
         }).Data!;
+
+        var liveBeforeDemo = File.ReadAllBytes(ws.DatabasePath);
 
         // File-identity conflict against live studio.db must fail without opening a write transaction.
         var conflictingDemo = new DemoSeedService(
@@ -237,6 +261,7 @@ public sealed class Stage4MaintenanceTests
 
         var seededEvt = Assert.Single(ws.PublishedEvents, e => e.EventType == DomainEventTypes.SystemDemoDataSeeded);
         Assert.Equal(DomainEventSources.DemoSeedService, seededEvt.Source);
+        Assert.Equal("4.0", seededEvt.SchemaVersion);
 
         // IssuedPresentationJson preserves distinct ClientName / Company / Email / Phone for PDF export.
         using (var demoConn = demoFactory.OpenReadOnlyConnection())
@@ -252,10 +277,35 @@ public sealed class Stage4MaintenanceTests
             Assert.Equal("+63 917 555 0101", doc.RootElement.GetProperty("clientPhone").GetString());
         }
 
-        // Populated demo.db blocks re-seeding unless forceReset == true.
+        using (var connection = demoFactory.OpenConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE StudioProfile SET StudioName = 'Demo Branding' WHERE Id = 1;
+                DELETE FROM Payments;
+                DELETE FROM InvoiceItems;
+                DELETE FROM Invoices;
+                DELETE FROM Deliverables;
+                DELETE FROM Projects;
+                DELETE FROM Clients WHERE Id <> 1;
+                UPDATE Clients SET FullName = 'Existing Demo Client' WHERE Id = 1;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        // A single existing demo client blocks re-seeding unless forceReset is true.
         var blockedReseed = demoService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = false });
         Assert.False(blockedReseed.IsSuccess);
         Assert.Equal(ErrorCodes.WorkspaceNotEmpty, blockedReseed.Error!.ErrorCode);
+        using (var connection = demoFactory.OpenReadOnlyConnection())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT FullName FROM Clients;";
+            using var client = command.ExecuteReader();
+            Assert.True(client.Read());
+            Assert.Equal("Existing Demo Client", client.GetString(0));
+            Assert.False(client.Read());
+        }
 
         // Confirmed forceReset replaces demo rows while preserving SchemaMigrations & StudioProfile (Id=1).
         var resetReseed = demoService.SeedDemoWorkspace(new SeedDemoRequest
@@ -264,9 +314,11 @@ public sealed class Stage4MaintenanceTests
             IncludeOverdueSample = true
         });
         Assert.True(resetReseed.IsSuccess, resetReseed.Error?.Message);
+        Assert.Equal(liveBeforeDemo, File.ReadAllBytes(ws.DatabasePath));
 
         var cleared = demoService.ClearDemoWorkspace();
         Assert.True(cleared.IsSuccess, cleared.Error?.Message);
+        Assert.Equal(liveBeforeDemo, File.ReadAllBytes(ws.DatabasePath));
         Assert.Equal(3, cleared.Data!.ClientsDeleted);
         Assert.Equal(4, cleared.Data.ProjectsDeleted);
         Assert.Equal(5, cleared.Data.InvoicesDeleted);
@@ -278,8 +330,8 @@ public sealed class Stage4MaintenanceTests
         using (var demoConn = demoFactory.OpenReadOnlyConnection())
         {
             using var profileCmd = demoConn.CreateCommand();
-            profileCmd.CommandText = "SELECT count(*) FROM StudioProfile WHERE Id = 1;";
-            Assert.Equal(1L, (long)profileCmd.ExecuteScalar()!);
+            profileCmd.CommandText = "SELECT StudioName FROM StudioProfile WHERE Id = 1;";
+            Assert.Equal("Demo Branding", profileCmd.ExecuteScalar());
 
             using var migCmd = demoConn.CreateCommand();
             migCmd.CommandText = "SELECT count(*) FROM SchemaMigrations WHERE Version = 1;";
