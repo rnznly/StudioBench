@@ -753,7 +753,7 @@ public sealed class Phase3QaAuditTests
     }
 
     [Fact]
-    public void Stage2_CatalogAudit_ProducesAll25DomainEventsAndCoversAll10ErrorCodesSafely()
+    public void Stage4_CatalogAudit_ProducesAll32DomainEventsAndCoversAll14ErrorCodesSafely()
     {
         using var ws = new TestWorkspace(
             today: new DateOnly(2026, 8, 1),

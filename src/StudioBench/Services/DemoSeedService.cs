@@ -117,8 +117,8 @@ public sealed class DemoSeedService : IDemoSeedService
         {
             _logger?.LogError("Timed out acquiring demo workspace lock for seed.", ex);
             return ServiceResult<SeedDemoResult>.Fail(
-                ErrorCodes.StorageIo,
-                "The demo workspace database is currently busy.");
+                ErrorCodes.DatabaseLocked,
+                "The demo workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
         {
@@ -185,8 +185,8 @@ public sealed class DemoSeedService : IDemoSeedService
         {
             _logger?.LogError("Timed out acquiring demo workspace lock for clear.", ex);
             return ServiceResult<ClearDemoResult>.Fail(
-                ErrorCodes.StorageIo,
-                "The demo workspace database is currently busy.");
+                ErrorCodes.DatabaseLocked,
+                "The demo workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
         {
@@ -290,34 +290,34 @@ public sealed class DemoSeedService : IDemoSeedService
         var c2 = InsertClient(conn, tx, "Marco Bautista", "Kubo Roasters", "marco@kuboroasters.ph", "+63 918 555 0144", "Packaging and menu refresh", createdAt);
         var c3 = InsertClient(conn, tx, "Clara Dizon", "Northbound Press", "clara@northbound.ph", null, "Book cover & print layout", createdAt);
 
-        var p1 = InsertProject(conn, tx, c1, "Brand Identity Refresh", "Brand Identity", ProjectStatus.InProgress, 45000m, 4, 3, today.AddDays(3), createdAt);
+        var p1 = InsertProject(conn, tx, c1.Id, "Brand Identity Refresh", "Brand Identity", ProjectStatus.InProgress, 45000m, 4, 3, today.AddDays(3), createdAt);
         InsertDeliverable(conn, tx, p1, "Primary wordmark lockup", isCompleted: true);
         InsertDeliverable(conn, tx, p1, "Social kit & templates", isCompleted: false);
 
-        var p2 = InsertProject(conn, tx, c2, "Seasonal Roast Packaging", "Packaging", ProjectStatus.ForReview, 32000m, 2, 3, today.AddDays(6), createdAt);
+        var p2 = InsertProject(conn, tx, c2.Id, "Seasonal Roast Packaging", "Packaging", ProjectStatus.ForReview, 32000m, 2, 3, today.AddDays(6), createdAt);
         InsertDeliverable(conn, tx, p2, "Die-cut pouch print PDF", isCompleted: true);
         InsertDeliverable(conn, tx, p2, "Color proof sign-off", isCompleted: false);
 
-        _ = InsertProject(conn, tx, c3, "Monograph Cover Layout", "Print", ProjectStatus.Completed, 18000m, 1, 2, today.AddDays(-5), createdAt);
-        _ = InsertProject(conn, tx, c2, "Q4 Cafe Signage", "Signage", ProjectStatus.Lead, 12000m, 0, 3, today.AddDays(21), createdAt);
+        _ = InsertProject(conn, tx, c3.Id, "Monograph Cover Layout", "Print", ProjectStatus.Completed, 18000m, 1, 2, today.AddDays(-5), createdAt);
+        _ = InsertProject(conn, tx, c2.Id, "Q4 Cafe Signage", "Signage", ProjectStatus.Lead, 12000m, 0, 3, today.AddDays(21), createdAt);
 
-        var inv1 = InsertInvoice(conn, tx, c1, p1, "Atelier Sol", "Brand Identity Refresh", $"INV-{year}-001", today.AddDays(-25), today.AddDays(-10), InvoiceStatus.Paid, studio, "Brand Discovery & Strategy", 1, 20000m);
+        var inv1 = InsertInvoice(conn, tx, c1, p1, "Brand Identity Refresh", $"INV-{year}-001", today.AddDays(-25), today.AddDays(-10), InvoiceStatus.Paid, studio, "Brand Discovery & Strategy", 1, 20000m);
         InsertPayment(conn, tx, inv1, 20000m, today.AddDays(-12), PaymentMethod.BankTransfer, "BPI-DEMO-001");
 
-        var inv2 = InsertInvoice(conn, tx, c2, p2, "Kubo Roasters", "Seasonal Roast Packaging", $"INV-{year}-002", today.AddDays(-18), today.AddDays(12), InvoiceStatus.Partial, studio, "Packaging Design Deposit & Mockups", 2, 16000m);
+        var inv2 = InsertInvoice(conn, tx, c2, p2, "Seasonal Roast Packaging", $"INV-{year}-002", today.AddDays(-18), today.AddDays(12), InvoiceStatus.Partial, studio, "Packaging Design Deposit & Mockups", 2, 16000m);
         InsertPayment(conn, tx, inv2, 10000m, today.AddDays(-14), PaymentMethod.EWallet, "GCASH-DEMO-01");
         InsertPayment(conn, tx, inv2, 6000m, today.AddDays(-8), PaymentMethod.Cash, "CASH-DEMO-02");
 
-        _ = InsertInvoice(conn, tx, c1, p1, "Atelier Sol", "Brand Identity Refresh", $"INV-{year}-003", today.AddDays(-2), today.AddDays(14), InvoiceStatus.Unpaid, studio, "Brand Guidelines & Final Assets", 1, 25000m);
-        _ = InsertInvoice(conn, tx, c2, null, "Kubo Roasters", null, $"INV-{year}-004", today, today.AddDays(30), InvoiceStatus.Draft, studio, "Optional Merch Add-On", 1, 8500m);
+        _ = InsertInvoice(conn, tx, c1, p1, "Brand Identity Refresh", $"INV-{year}-003", today.AddDays(-2), today.AddDays(14), InvoiceStatus.Unpaid, studio, "Brand Guidelines & Final Assets", 1, 25000m);
+        _ = InsertInvoice(conn, tx, c2, null, null, $"INV-{year}-004", today, today.AddDays(30), InvoiceStatus.Draft, studio, "Optional Merch Add-On", 1, 8500m);
 
         if (includeOverdueSample)
         {
-            _ = InsertInvoice(conn, tx, c3, null, "Northbound Press", null, $"INV-{year}-005", today.AddDays(-21), today.AddDays(-7), InvoiceStatus.Overdue, studio, "Print Pre-Press Production", 1, 18000m);
+            _ = InsertInvoice(conn, tx, c3, null, null, $"INV-{year}-005", today.AddDays(-21), today.AddDays(-7), InvoiceStatus.Overdue, studio, "Print Pre-Press Production", 1, 18000m);
         }
         else
         {
-            _ = InsertInvoice(conn, tx, c3, null, "Northbound Press", null, $"INV-{year}-005", today.AddDays(-1), today.AddDays(10), InvoiceStatus.Unpaid, studio, "Print Pre-Press Production", 1, 18000m);
+            _ = InsertInvoice(conn, tx, c3, null, null, $"INV-{year}-005", today.AddDays(-1), today.AddDays(10), InvoiceStatus.Unpaid, studio, "Print Pre-Press Production", 1, 18000m);
         }
 
         return new SeedDemoResult
@@ -329,7 +329,9 @@ public sealed class DemoSeedService : IDemoSeedService
         };
     }
 
-    private static int InsertClient(
+    private sealed record DemoClientSeed(int Id, string FullName, string CompanyName, string Email, string? Phone);
+
+    private static DemoClientSeed InsertClient(
         SqliteConnection conn,
         SqliteTransaction tx,
         string fullName,
@@ -351,7 +353,8 @@ public sealed class DemoSeedService : IDemoSeedService
         cmd.Parameters.AddWithValue("@phone", phone ?? string.Empty);
         cmd.Parameters.AddWithValue("@notes", notes);
         cmd.Parameters.AddWithValue("@createdAt", createdAt);
-        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        var id = Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        return new DemoClientSeed(id, fullName, companyName, email, phone);
     }
 
     private static int InsertProject(
@@ -401,9 +404,8 @@ public sealed class DemoSeedService : IDemoSeedService
     private static int InsertInvoice(
         SqliteConnection conn,
         SqliteTransaction tx,
-        int clientId,
+        DemoClientSeed client,
         int? projectId,
-        string clientCompany,
         string? projectTitle,
         string invoiceNumber,
         DateOnly issueDate,
@@ -427,8 +429,10 @@ public sealed class DemoSeedService : IDemoSeedService
                 StudioPhone = studio.Phone,
                 LogoPath = studio.LogoPath,
                 PaymentInstructions = studio.PaymentInstructions,
-                ClientName = clientCompany,
-                ClientCompany = clientCompany,
+                ClientName = client.FullName,
+                ClientCompany = client.CompanyName,
+                ClientEmail = client.Email,
+                ClientPhone = client.Phone,
                 ProjectTitle = projectTitle
             }.ToJson();
         }
@@ -446,7 +450,7 @@ public sealed class DemoSeedService : IDemoSeedService
                     @totalAmount, @currencySymbol, @presentationJson, NULL, NULL
                 );
                 SELECT last_insert_rowid();";
-            cmd.Parameters.AddWithValue("@clientId", clientId);
+            cmd.Parameters.AddWithValue("@clientId", client.Id);
             cmd.Parameters.AddWithValue("@projectId", projectId is int pid ? pid : DBNull.Value);
             cmd.Parameters.AddWithValue("@invoiceNumber", invoiceNumber);
             cmd.Parameters.AddWithValue("@issueDate", issueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));

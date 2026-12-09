@@ -39,6 +39,7 @@ public sealed class MainShellForm : Form
     private readonly ThemeManager _themeManager;
     private readonly bool _ownsThemeManager;
     private readonly Func<DialogResult>? _dirtyPromptOverride;
+    private readonly Func<DomainEventEnvelope, DialogResult>? _migrationFailedPromptOverride;
 
     private readonly Panel _sidebarPanel = new();
     private readonly Panel _identityHeader = new();
@@ -84,6 +85,7 @@ public sealed class MainShellForm : Form
     private bool _isDemoBannerVisible;
     private Image? _studioLogoImage;
     private string _studioDisplayName = "my creative studio";
+    private DomainEventEnvelope? _lastMigrationFailedEvent;
 
     public MainShellForm()
         : this(
@@ -120,7 +122,8 @@ public sealed class MainShellForm : Form
         IMigrationService? migrationService = null,
         IDemoSeedService? demoSeedService = null,
         IReleaseManifestService? releaseManifestService = null,
-        WorkspaceSession? workspaceSession = null)
+        WorkspaceSession? workspaceSession = null,
+        Func<DomainEventEnvelope, DialogResult>? migrationFailedPromptOverride = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -149,6 +152,7 @@ public sealed class MainShellForm : Form
         _ownsThemeManager = themeManager is null;
         _themeManager = themeManager ?? new ThemeManager(logger: logger, hookSystemEvents: false);
         _dirtyPromptOverride = dirtyPromptOverride;
+        _migrationFailedPromptOverride = migrationFailedPromptOverride;
 
         Text = "StudioBench";
         StartPosition = FormStartPosition.CenterScreen;
@@ -389,6 +393,8 @@ public sealed class MainShellForm : Form
         _isDemoBannerVisible && ReferenceEquals(_demoBannerPanel.Parent, _workspaceHost) && _demoBannerPanel.Dock == DockStyle.Top;
 
     internal string OfflineStatusTextForTest => _offlineStatusLabel.Text;
+
+    internal DomainEventEnvelope? LastMigrationFailedEventForTest => _lastMigrationFailedEvent;
 
     internal string DemoBannerTextForTest => _demoBannerLabel.Text;
 
@@ -712,14 +718,21 @@ public sealed class MainShellForm : Form
         ApplyCurrentTheme();
     }
 
-    private void ReloadWorkspaceAfterRestore()
+    private void ReloadWorkspace(bool overwriteUnsavedSettings)
     {
         RefreshStudioIdentity();
         _dashboardView.RefreshData();
         _clientsView.RefreshClients();
         _projectsView.RefreshProjects();
         _invoicesView.RefreshInvoices();
-        _settingsView.LoadFromBackend();
+        if (overwriteUnsavedSettings || !_settingsView.HasUnsavedChanges)
+        {
+            _settingsView.LoadFromBackend();
+        }
+        else
+        {
+            _settingsView.RefreshSystemStatusOnly();
+        }
     }
 
     private void OnWorkspaceEventReceived(DomainEventEnvelope envelope)
@@ -732,10 +745,11 @@ public sealed class MainShellForm : Form
         Action? action = envelope.EventType switch
         {
             DomainEventTypes.StudioProfileUpdated => RefreshStudioIdentity,
-            DomainEventTypes.StudioDatabaseRestored => ReloadWorkspaceAfterRestore,
-            DomainEventTypes.SystemDemoDataSeeded => ReloadWorkspaceAfterRestore,
-            DomainEventTypes.SystemDemoDataCleared => ReloadWorkspaceAfterRestore,
-            DomainEventTypes.SystemMigrationApplied => ReloadWorkspaceAfterRestore,
+            DomainEventTypes.StudioDatabaseRestored => () => ReloadWorkspace(overwriteUnsavedSettings: true),
+            DomainEventTypes.SystemDemoDataSeeded => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemDemoDataCleared => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemMigrationApplied => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemMigrationFailed => () => HandleMigrationFailedEvent(envelope),
             _ => null
         };
 
@@ -761,6 +775,63 @@ public sealed class MainShellForm : Form
 
         action();
     }
+
+    private void HandleMigrationFailedEvent(DomainEventEnvelope envelope)
+    {
+        _lastMigrationFailedEvent = envelope;
+
+        var migrationName = ReadPayloadString(envelope.Payload, "failedMigrationName", "unknown migration");
+        var backupPath = ReadPayloadString(envelope.Payload, "preMigrationBackupPath", "pre-migration backup unavailable");
+        var errorMessage = ReadPayloadString(envelope.Payload, "errorMessage", "Migration step failed cleanly.");
+        var fromVersion = ReadPayloadInt(envelope.Payload, "fromVersion");
+        var rolledBack = ReadPayloadBool(envelope.Payload, "rolledBack", defaultValue: true);
+
+        DialogResult choice;
+        if (_migrationFailedPromptOverride is not null)
+        {
+            choice = _migrationFailedPromptOverride(envelope);
+        }
+        else if (Visible)
+        {
+            choice = MigrationFailedModal.ShowModal(
+                this,
+                _themeManager.CurrentPalette,
+                _themeManager.Typography,
+                migrationName,
+                fromVersion,
+                backupPath,
+                rolledBack,
+                errorMessage,
+                canExportDiagnostics: _appDiagnosticsService is not null);
+        }
+        else
+        {
+            choice = DialogResult.Cancel;
+        }
+
+        if (choice == DialogResult.Yes && _appDiagnosticsService is not null)
+        {
+            if (TryNavigateTo("settings"))
+            {
+                _settingsView.TriggerDiagnosticsExportFromAlert();
+            }
+        }
+    }
+
+    private static string ReadPayloadString(IReadOnlyDictionary<string, object?> payload, string key, string fallback) =>
+        payload.TryGetValue(key, out var raw) && raw?.ToString() is { Length: > 0 } value
+            ? value
+            : fallback;
+
+    private static int ReadPayloadInt(IReadOnlyDictionary<string, object?> payload, string key) =>
+        payload.TryGetValue(key, out var raw) && raw is not null
+            ? Convert.ToInt32(raw, System.Globalization.CultureInfo.InvariantCulture)
+            : 0;
+
+    private static bool ReadPayloadBool(IReadOnlyDictionary<string, object?> payload, string key, bool defaultValue) =>
+        payload.TryGetValue(key, out var raw) && raw is not null
+            ? Convert.ToBoolean(raw, System.Globalization.CultureInfo.InvariantCulture)
+            : defaultValue;
 
     private bool TrySetDemoMode(bool enabled)
     {
@@ -805,7 +876,7 @@ public sealed class MainShellForm : Form
         void ApplyModeChange()
         {
             UpdateDemoModeBanner();
-            ReloadWorkspaceAfterRestore();
+            ReloadWorkspace(overwriteUnsavedSettings: true);
         }
 
         if (IsHandleCreated && InvokeRequired)

@@ -164,7 +164,8 @@ public sealed partial class ReleaseManifestService : IReleaseManifestService
             return default;
         }
 
-        if (!DateTimeOffset.TryParse(
+        if (!Iso8601DateTimeRegex().IsMatch(raw) ||
+            !DateTimeOffset.TryParse(
                 raw,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
@@ -174,7 +175,7 @@ public sealed partial class ReleaseManifestService : IReleaseManifestService
             {
                 Field = propertyName,
                 Rule = "PATTERN",
-                Message = $"{propertyName} must be a valid ISO-8601 UTC date-time."
+                Message = $"{propertyName} must be a valid ISO-8601 UTC date-time (e.g. 2026-12-09T08:00:00Z)."
             });
             return default;
         }
@@ -211,4 +212,7 @@ public sealed partial class ReleaseManifestService : IReleaseManifestService
 
     [GeneratedRegex(@"^v\d+\.\d+\.\d+$")]
     private static partial Regex ReleaseTagRegex();
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$")]
+    private static partial Regex Iso8601DateTimeRegex();
 }

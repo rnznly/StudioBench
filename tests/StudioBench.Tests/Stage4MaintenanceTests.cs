@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows.Forms;
 using Microsoft.Data.Sqlite;
 using StudioBench.Contracts;
 using StudioBench.Data;
@@ -95,6 +97,59 @@ public sealed class Stage4MaintenanceTests
         Assert.Equal(3, Assert.IsType<int>(failedEvt.Payload["targetVersion"]));
         Assert.Equal("003_AddClientTaxColumn", failedEvt.Payload["failedMigrationName"]);
         Assert.Equal(true, failedEvt.Payload["rolledBack"]);
+
+        // Locked SQLite writer beyond short busyTimeout returns ERR_DATABASE_LOCKED.
+        var lockedMigrationFactory = new SqliteConnectionFactory(
+            ws.DatabasePath,
+            busyTimeoutMs: 80,
+            commandTimeoutSeconds: 2);
+        var lockedMigrationService = new MigrationService(
+            lockedMigrationFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger,
+            backupsDir,
+            [new SchemaMigrationDefinition(3, "003_LockedStep", "CREATE TABLE IF NOT EXISTS Dummy (Id INTEGER PRIMARY KEY);")]);
+        using (var lockConn = ws.ConnectionFactory.OpenConnection())
+        using (var lockTx = SqliteConnectionFactory.BeginImmediateTransaction(lockConn))
+        {
+            using (var holdCmd = lockConn.CreateCommand())
+            {
+                holdCmd.Transaction = lockTx;
+                holdCmd.CommandText = "UPDATE StudioProfile SET OwnerName = 'Locked' WHERE Id = 1;";
+                holdCmd.ExecuteNonQuery();
+            }
+
+            var lockedResult = lockedMigrationService.ApplyPendingMigrations();
+            Assert.False(lockedResult.IsSuccess);
+            Assert.Equal(ErrorCodes.DatabaseLocked, lockedResult.Error!.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public void MigrationService_ValidatesConstructorDefinitions()
+    {
+        using var ws = new TestWorkspace();
+        Assert.Throws<ArgumentException>(() => new MigrationService(
+            ws.ConnectionFactory,
+            ws.EventBus,
+            migrations: [new SchemaMigrationDefinition(0, "000_Invalid", "SELECT 1;")]));
+        Assert.Throws<ArgumentException>(() => new MigrationService(
+            ws.ConnectionFactory,
+            ws.EventBus,
+            migrations: [new SchemaMigrationDefinition(2, "   ", "SELECT 1;")]));
+        Assert.Throws<ArgumentException>(() => new MigrationService(
+            ws.ConnectionFactory,
+            ws.EventBus,
+            migrations: [new SchemaMigrationDefinition(2, "002_BlankSql", "   ")]));
+        Assert.Throws<ArgumentException>(() => new MigrationService(
+            ws.ConnectionFactory,
+            ws.EventBus,
+            migrations:
+            [
+                new SchemaMigrationDefinition(2, "002_First", "SELECT 1;"),
+                new SchemaMigrationDefinition(2, "002_Duplicate", "SELECT 1;")
+            ]));
     }
 
     [Fact]
@@ -133,6 +188,29 @@ public sealed class Stage4MaintenanceTests
         Assert.False(conflictClear.IsSuccess);
         Assert.Equal(ErrorCodes.StorageIo, conflictClear.Error!.ErrorCode);
 
+        // Companion -wal alias and NTFS hard-link alias against live studio.db must also fail closed.
+        var walAliasDemo = new DemoSeedService(
+            new SqliteConnectionFactory(ws.DatabasePath + "-wal"),
+            ws.ConnectionFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        Assert.Equal(ErrorCodes.StorageIo, walAliasDemo.SeedDemoWorkspace(new SeedDemoRequest()).Error!.ErrorCode);
+        Assert.Equal(ErrorCodes.StorageIo, walAliasDemo.ClearDemoWorkspace().Error!.ErrorCode);
+
+        var hardLinkPath = Path.Combine(ws.RootDirectory, "hardlink-demo.db");
+        if (CreateHardLinkW(hardLinkPath, ws.DatabasePath, IntPtr.Zero))
+        {
+            var hardLinkDemo = new DemoSeedService(
+                new SqliteConnectionFactory(hardLinkPath),
+                ws.ConnectionFactory,
+                ws.EventBus,
+                ws.DateProvider,
+                ws.Logger);
+            Assert.Equal(ErrorCodes.StorageIo, hardLinkDemo.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = true }).Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.StorageIo, hardLinkDemo.ClearDemoWorkspace().Error!.ErrorCode);
+        }
+
         var demoFactory = new SqliteConnectionFactory(Path.Combine(ws.RootDirectory, "demo.db"));
         var demoService = new DemoSeedService(
             demoFactory,
@@ -159,6 +237,20 @@ public sealed class Stage4MaintenanceTests
 
         var seededEvt = Assert.Single(ws.PublishedEvents, e => e.EventType == DomainEventTypes.SystemDemoDataSeeded);
         Assert.Equal(DomainEventSources.DemoSeedService, seededEvt.Source);
+
+        // IssuedPresentationJson preserves distinct ClientName / Company / Email / Phone for PDF export.
+        using (var demoConn = demoFactory.OpenReadOnlyConnection())
+        {
+            using var presCmd = demoConn.CreateCommand();
+            presCmd.CommandText = "SELECT IssuedPresentationJson FROM Invoices WHERE InvoiceNumber = 'INV-2026-001';";
+            var json = (string?)presCmd.ExecuteScalar();
+            Assert.False(string.IsNullOrWhiteSpace(json));
+            using var doc = JsonDocument.Parse(json!);
+            Assert.Equal("Elena Reyes", doc.RootElement.GetProperty("clientName").GetString());
+            Assert.Equal("Atelier Sol", doc.RootElement.GetProperty("clientCompany").GetString());
+            Assert.Equal("elena@ateliersol.ph", doc.RootElement.GetProperty("clientEmail").GetString());
+            Assert.Equal("+63 917 555 0101", doc.RootElement.GetProperty("clientPhone").GetString());
+        }
 
         // Populated demo.db blocks re-seeding unless forceReset == true.
         var blockedReseed = demoService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = false });
@@ -201,6 +293,55 @@ public sealed class Stage4MaintenanceTests
         var liveInvoicesAfter = liveInvoices.ListInvoices().Data!;
         Assert.Single(liveInvoicesAfter);
         Assert.Equal(liveInvoice.InvoiceNumber, liveInvoicesAfter[0].InvoiceNumber);
+
+        // Live invoice number sequence stays intact (next invoice is INV-2026-002).
+        var nextLiveInvoice = liveInvoices.CreateInvoice(new CreateInvoiceRequest
+        {
+            ClientId = liveClient.Id,
+            IssueDate = new DateOnly(2026, 6, 15),
+            DueDate = new DateOnly(2026, 6, 25),
+            Status = CreateInvoiceStatus.Draft,
+            Items = [new InvoiceItemInput { Description = "Follow-up", Quantity = 1, UnitPrice = 250m }]
+        });
+        Assert.True(nextLiveInvoice.IsSuccess, nextLiveInvoice.Error?.Message);
+        Assert.Equal("INV-2026-002", nextLiveInvoice.Data!.InvoiceNumber);
+
+        // IncludeOverdueSample = false creates 5 invoices with 0 overdue on DashboardSummary.
+        var noOverdueSeed = demoService.SeedDemoWorkspace(new SeedDemoRequest
+        {
+            ForceReset = true,
+            IncludeOverdueSample = false
+        });
+        Assert.True(noOverdueSeed.IsSuccess, noOverdueSeed.Error?.Message);
+        var demoDashboard = new DashboardService(new DashboardRepository(demoFactory, ws.DateProvider), ws.Logger);
+        var demoSummary = demoDashboard.GetSummary();
+        Assert.True(demoSummary.IsSuccess);
+        Assert.Equal(0, demoSummary.Data!.OverdueInvoicesCount);
+
+        // Active SQLite write lock on demo.db returns ERR_DATABASE_LOCKED.
+        var lockedDemoFactory = new SqliteConnectionFactory(
+            demoFactory.DatabasePath,
+            busyTimeoutMs: 80,
+            commandTimeoutSeconds: 2);
+        var lockedDemoService = new DemoSeedService(
+            lockedDemoFactory,
+            ws.ConnectionFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        using (var lockConn = demoFactory.OpenConnection())
+        using (var lockTx = SqliteConnectionFactory.BeginImmediateTransaction(lockConn))
+        {
+            using (var cmd = lockConn.CreateCommand())
+            {
+                cmd.Transaction = lockTx;
+                cmd.CommandText = "UPDATE StudioProfile SET OwnerName = 'DemoLock' WHERE Id = 1;";
+                cmd.ExecuteNonQuery();
+            }
+
+            Assert.Equal(ErrorCodes.DatabaseLocked, lockedDemoService.ClearDemoWorkspace().Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.DatabaseLocked, lockedDemoService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = true }).Error!.ErrorCode);
+        }
     }
 
     [Fact]
@@ -245,6 +386,25 @@ public sealed class Stage4MaintenanceTests
         Assert.Equal(ErrorCodes.ValidationFailed, invalid.Error!.ErrorCode);
         Assert.Equal(5, invalid.Error.FieldErrors!.Count);
         Assert.All(invalid.Error.FieldErrors, error => Assert.Equal("PATTERN", error.Rule));
+
+        foreach (var nonIsoDate in new[] { "2026-12-09", "12/09/2026" })
+        {
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(new
+            {
+                appVersion = "1.0.0",
+                installerFileName = "StudioBench-Setup-v1.0.0.exe",
+                sha256Checksum = "894dc53c10e2f14f1dd65db927239139a7184ef324ac4c90038b7c998017ef9f",
+                releaseTag = "v1.0.0",
+                installedAt = nonIsoDate
+            }));
+
+            var dateFailure = service.GetReleaseManifest();
+            Assert.False(dateFailure.IsSuccess);
+            Assert.Equal(ErrorCodes.ValidationFailed, dateFailure.Error!.ErrorCode);
+            var err = Assert.Single(dateFailure.Error.FieldErrors!);
+            Assert.Equal("installedAt", err.Field);
+            Assert.Equal("PATTERN", err.Rule);
+        }
     }
 
     [Fact]
@@ -295,6 +455,9 @@ public sealed class Stage4MaintenanceTests
                 logger: ws.Logger,
                 hookSystemEvents: false);
 
+            var dirtyChoice = DialogResult.Cancel;
+            var migrationPromptChoice = DialogResult.Cancel;
+
             using var shell = new MainShellForm(
                 studioService,
                 clientService,
@@ -303,6 +466,7 @@ public sealed class Stage4MaintenanceTests
                 ws.EventBus,
                 ws.Logger,
                 theme,
+                dirtyPromptOverride: () => dirtyChoice,
                 projectService: projectService,
                 invoiceService: invoiceService,
                 pdfExportService: pdfService,
@@ -312,47 +476,116 @@ public sealed class Stage4MaintenanceTests
                 migrationService: migrationService,
                 demoSeedService: demoSeedService,
                 releaseManifestService: releaseManifestService,
-                workspaceSession: session);
+                workspaceSession: session,
+                migrationFailedPromptOverride: _ => migrationPromptChoice);
             shell.CreateControl();
 
             Assert.False(shell.IsDemoModeActive);
             Assert.False(shell.IsDemoBannerVisibleForTest);
             Assert.Equal("● OFFLINE LOCAL DB", shell.OfflineStatusTextForTest);
+            Assert.True(shell.SettingsViewInstance.IsBackupEnabledForTest);
+            Assert.True(shell.SettingsViewInstance.IsRestoreEnabledForTest);
             Assert.True(shell.TryNavigateTo("settings"));
             Assert.Contains("v1.0.0", shell.SettingsViewInstance.ReleaseManifestTextForTest);
             Assert.Contains("SCHEMA VERSION v1", shell.SettingsViewInstance.MigrationStatusTextForTest);
 
+            // Preserve unsaved Settings profile edits on Apply Migrations and dirty-guard Cancel when toggling Demo Mode.
+            shell.SettingsViewInstance.SetProfileInputsForTest("Unsaved Edit Studio", "Live Owner", "₱");
+            Assert.True(shell.SettingsViewInstance.HasUnsavedChanges);
             shell.SettingsViewInstance.TriggerApplyMigrationsForTest();
             Assert.Contains("MIGRATIONS AT v1", shell.SettingsViewInstance.MigrationResultTextForTest);
+            Assert.True(shell.SettingsViewInstance.HasUnsavedChanges);
 
-            // Enter isolated Demo Mode, verify banner + isolated data + live dashboard sync.
+            dirtyChoice = DialogResult.Cancel;
+            Assert.False(shell.TrySetDemoModeForTest(true));
+            Assert.False(shell.IsDemoModeActive);
+
+            dirtyChoice = DialogResult.No; // Discard
             Assert.True(shell.TrySetDemoModeForTest(true));
+            Assert.False(shell.SettingsViewInstance.HasUnsavedChanges);
             Assert.True(shell.IsDemoModeActive);
             Assert.True(shell.IsDemoBannerVisibleForTest);
             Assert.Equal("● DEMO MODE (demo.db)", shell.OfflineStatusTextForTest);
             Assert.Contains("DEMO MODE", shell.DemoBannerTextForTest);
+            Assert.False(shell.SettingsViewInstance.IsBackupEnabledForTest);
+            Assert.False(shell.SettingsViewInstance.IsRestoreEnabledForTest);
+            Assert.Equal(ErrorCodes.InvalidStateTransition, shell.SettingsViewInstance.ExecuteBackupForTest(Path.Combine(ws.RootDirectory, "blocked.db")).Error!.ErrorCode);
+            Assert.Equal(ErrorCodes.InvalidStateTransition, shell.SettingsViewInstance.RestoreBackupForTest(Path.Combine(ws.RootDirectory, "blocked.db")).Error!.ErrorCode);
             Assert.Empty(shell.ClientsViewInstance.LoadedClients);
 
             shell.SettingsViewInstance.TriggerSeedDemoForTest();
             Assert.Contains("DEMO SEEDED (demo.db)", shell.SettingsViewInstance.DemoStatusTextForTest);
             Assert.Equal(3, shell.ClientsViewInstance.LoadedClients.Count);
+            Assert.Equal(4, shell.ProjectsViewInstance.LoadedProjects.Count);
+            Assert.Equal(5, shell.InvoicesViewInstance.LoadedInvoices.Count);
             Assert.Equal(2, shell.DashboardViewInstance.CurrentSummary.ActiveProjectsCount);
             Assert.Equal(1, shell.DashboardViewInstance.CurrentSummary.OverdueInvoicesCount);
+
+            // Preserve unsaved edits during Demo Seed/Clear and exercise ERR_WORKSPACE_NOT_EMPTY cancel/confirm flow.
+            shell.SettingsViewInstance.SetProfileInputsForTest("Draft Unsaved Demo Edit", "Owner", "₱");
+            shell.SettingsViewInstance.SetConfirmDemoResetOverrideForTest(() => false);
+            shell.SettingsViewInstance.TriggerSeedDemoForTest();
+            Assert.Contains("DEMO SEED CANCELED", shell.SettingsViewInstance.DemoStatusTextForTest);
+            Assert.True(shell.SettingsViewInstance.HasUnsavedChanges);
+
+            shell.SettingsViewInstance.SetConfirmDemoResetOverrideForTest(() => true);
+            shell.SettingsViewInstance.TriggerSeedDemoForTest();
+            Assert.Contains("DEMO SEEDED (demo.db)", shell.SettingsViewInstance.DemoStatusTextForTest);
+            Assert.True(shell.SettingsViewInstance.HasUnsavedChanges);
 
             shell.SettingsViewInstance.TriggerClearDemoForTest();
             Assert.Contains("DEMO CLEARED (demo.db)", shell.SettingsViewInstance.DemoStatusTextForTest);
             Assert.Empty(shell.ClientsViewInstance.LoadedClients);
+            Assert.Empty(shell.ProjectsViewInstance.LoadedProjects);
+            Assert.Empty(shell.InvoicesViewInstance.LoadedInvoices);
             Assert.Equal(0, shell.DashboardViewInstance.CurrentSummary.ActiveProjectsCount);
+            Assert.True(shell.SettingsViewInstance.HasUnsavedChanges);
 
-            // Exit Demo Mode restores live studio.db workspace and hides the banner.
+            // Exit Demo Mode discards or saves per dirty prompt, restores live studio.db workspace, and re-enables backup/restore.
+            dirtyChoice = DialogResult.No;
             Assert.True(shell.TrySetDemoModeForTest(false));
             Assert.False(shell.IsDemoModeActive);
             Assert.False(shell.IsDemoBannerVisibleForTest);
             Assert.Equal("● OFFLINE LOCAL DB", shell.OfflineStatusTextForTest);
+            Assert.True(shell.SettingsViewInstance.IsBackupEnabledForTest);
+            Assert.True(shell.SettingsViewInstance.IsRestoreEnabledForTest);
             var liveClient = Assert.Single(shell.ClientsViewInstance.LoadedClients);
             Assert.Equal("Only Live Client", liveClient.FullName);
+
+            // Malformed release manifest shows explicit invalid status instead of "standalone".
+            File.WriteAllText(manifestPath, "{ invalid json");
+            shell.SettingsViewInstance.RefreshSystemStatusOnly();
+            Assert.Contains("RELEASE MANIFEST INVALID", shell.SettingsViewInstance.ReleaseManifestTextForTest);
+
+            // system.migration.failed event triggers modal prompt & diagnostics export action.
+            var exportedDiagPath = Path.Combine(ws.RootDirectory, "migration-failure-diag.txt");
+            shell.SettingsViewInstance.SetDiagnosticsOutputPathOverrideForTest(exportedDiagPath);
+            migrationPromptChoice = DialogResult.Yes;
+            ws.EventBus.Publish(new DomainEventEnvelope
+            {
+                EventId = Guid.NewGuid(),
+                EventType = DomainEventTypes.SystemMigrationFailed,
+                OccurredAt = ws.DateProvider.UtcNow,
+                Source = DomainEventSources.MigrationService,
+                Payload = new Dictionary<string, object?>
+                {
+                    ["fromVersion"] = 1,
+                    ["targetVersion"] = 2,
+                    ["failedMigrationName"] = "002_SimulatedFailure",
+                    ["preMigrationBackupPath"] = Path.Combine(ws.RootDirectory, "backups", "pre-v2.db"),
+                    ["rolledBack"] = true,
+                    ["errorMessage"] = "Simulated migration failure"
+                }
+            });
+            Assert.NotNull(shell.LastMigrationFailedEventForTest);
+            Assert.Equal("settings", shell.ActiveViewKey);
+            Assert.True(File.Exists(exportedDiagPath));
         });
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 
     private static void RunOnStaThread(Action action)
     {

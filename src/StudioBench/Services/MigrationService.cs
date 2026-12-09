@@ -38,9 +38,45 @@ public sealed class MigrationService : IMigrationService
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "backups")
                 : backupsDirectory);
-        _migrations = (migrations ?? [])
-            .OrderBy(step => step.Version)
-            .ToArray();
+        var ordered = (migrations ?? []).OrderBy(step => step?.Version ?? 0).ToArray();
+        var seenVersions = new HashSet<int>();
+        foreach (var step in ordered)
+        {
+            if (step is null)
+            {
+                throw new ArgumentException("Migration definition cannot be null.", nameof(migrations));
+            }
+
+            if (step.Version < 1)
+            {
+                throw new ArgumentException(
+                    $"Migration '{step.Name}' has invalid version {step.Version}. Versions must be >= 1.",
+                    nameof(migrations));
+            }
+
+            if (string.IsNullOrWhiteSpace(step.Name))
+            {
+                throw new ArgumentException(
+                    $"Migration version {step.Version} must have a non-empty name.",
+                    nameof(migrations));
+            }
+
+            if (string.IsNullOrWhiteSpace(step.Sql))
+            {
+                throw new ArgumentException(
+                    $"Migration '{step.Name}' must have non-empty SQL.",
+                    nameof(migrations));
+            }
+
+            if (!seenVersions.Add(step.Version))
+            {
+                throw new ArgumentException(
+                    $"Duplicate migration version {step.Version} detected.",
+                    nameof(migrations));
+            }
+        }
+
+        _migrations = ordered;
     }
 
     public ServiceResult<MigrationStatusResponse> ListSchemaMigrations()
@@ -199,8 +235,8 @@ public sealed class MigrationService : IMigrationService
         {
             _logger?.LogError("Timed out acquiring SQLite workspace lock for migrations.", ex);
             return ServiceResult<MigrationStatusResponse>.Fail(
-                ErrorCodes.StorageIo,
-                "The local workspace database is currently busy.");
+                ErrorCodes.DatabaseLocked,
+                "The local workspace database is currently locked. Please try again.");
         }
         catch (SqliteException ex) when (SqliteConnectionFactory.IsBusyOrLocked(ex))
         {

@@ -23,7 +23,7 @@ public sealed class SettingsView : UserControl, IThemeableView
     private readonly IReleaseManifestService? _releaseManifestService;
     private readonly WorkspaceSession? _workspaceSession;
     private readonly Func<bool, bool>? _toggleDemoModeHandler;
-    private readonly Func<bool>? _confirmDemoResetOverride;
+    private Func<bool>? _confirmDemoResetOverride;
     private readonly IEventBus _eventBus;
     private readonly ThemeManager _themeManager;
     private readonly IAppLogger _logger;
@@ -454,10 +454,36 @@ public sealed class SettingsView : UserControl, IThemeableView
         ReloadLogoPreview();
     }
 
-    internal ServiceResult<ExportResult> ExecuteBackupForTest(string destinationPath) =>
-        ApplyBackupResult(_studioService.ExportBackup(destinationPath));
+    internal ServiceResult<ExportResult> ExecuteBackupForTest(string destinationPath)
+    {
+        if (_workspaceSession?.IsDemoMode == true)
+        {
+            var blocked = ServiceResult<ExportResult>.Fail(
+                ErrorCodes.InvalidStateTransition,
+                "Backup and restore are disabled while Demo Mode is active.");
+            _backupResultLabel.Text = "! BACKUP AND RESTORE ARE DISABLED IN DEMO MODE";
+            _backupResultLabel.Visible = true;
+            return blocked;
+        }
+
+        return ApplyBackupResult(_studioService.ExportBackup(destinationPath));
+    }
 
     public void LoadFromBackend()
+    {
+        RefreshSystemStatusOnly();
+
+        var result = _studioService.GetProfile();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            ShowBanner(result.Error?.Message ?? "Unable to load studio profile.");
+            return;
+        }
+
+        PopulateFromProfile(result.Data);
+    }
+
+    public void RefreshSystemStatusOnly()
     {
         LoadAppVersion();
         LoadReleaseManifest();
@@ -471,15 +497,6 @@ public sealed class SettingsView : UserControl, IThemeableView
         {
             _dbPathLabel.Text = $"DB PATH: {activePath}";
         }
-
-        var result = _studioService.GetProfile();
-        if (!result.IsSuccess || result.Data is null)
-        {
-            ShowBanner(result.Error?.Message ?? "Unable to load studio profile.");
-            return;
-        }
-
-        PopulateFromProfile(result.Data);
     }
 
     public bool TrySaveChanges()
@@ -716,6 +733,18 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     internal string DemoStatusTextForTest => _demoStatusLabel.Text;
 
+    internal bool IsBackupEnabledForTest => _backupDbBtn.Enabled;
+
+    internal bool IsRestoreEnabledForTest => _restoreDbBtn.Enabled;
+
+    internal void SetConfirmDemoResetOverrideForTest(Func<bool>? callback) =>
+        _confirmDemoResetOverride = callback;
+
+    internal void SetDiagnosticsOutputPathOverrideForTest(string? path) =>
+        _diagnosticsOutputPathOverride = path;
+
+    internal void TriggerDiagnosticsExportFromAlert() => PromptAndExportDiagnostics();
+
     internal void TriggerApplyMigrationsForTest()
     {
         if (_applyMigrationsBtn.CanSelect)
@@ -816,7 +845,9 @@ public sealed class SettingsView : UserControl, IThemeableView
         var result = _releaseManifestService.GetReleaseManifest();
         if (!result.IsSuccess || result.Data is null)
         {
-            _releaseManifestLabel.Text = "RELEASE MANIFEST: standalone (not installed via Setup)";
+            _releaseManifestLabel.Text = string.Equals(result.Error?.ErrorCode, ErrorCodes.NotFound, StringComparison.Ordinal)
+                ? "RELEASE MANIFEST: standalone (not installed via Setup)"
+                : $"RELEASE MANIFEST INVALID: {result.Error?.Message ?? "malformed manifest"}";
             return;
         }
 
@@ -1054,6 +1085,13 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     private void PromptAndExportBackup()
     {
+        if (_workspaceSession?.IsDemoMode == true)
+        {
+            _backupResultLabel.Text = "! BACKUP AND RESTORE ARE DISABLED IN DEMO MODE";
+            _backupResultLabel.Visible = true;
+            return;
+        }
+
         using var dialog = new SaveFileDialog
         {
             Title = "Backup StudioBench Database",
@@ -1072,6 +1110,13 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     private void PromptAndRestoreBackup()
     {
+        if (_workspaceSession?.IsDemoMode == true)
+        {
+            _backupResultLabel.Text = "! BACKUP AND RESTORE ARE DISABLED IN DEMO MODE";
+            _backupResultLabel.Visible = true;
+            return;
+        }
+
         using var dialog = new OpenFileDialog
         {
             Title = "Restore StudioBench Database",
@@ -1099,6 +1144,15 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     private ServiceResult<SystemHealth> RestoreBackupInternal(string sourceBackupPath)
     {
+        if (_workspaceSession?.IsDemoMode == true)
+        {
+            _backupResultLabel.Text = "! BACKUP AND RESTORE ARE DISABLED IN DEMO MODE";
+            _backupResultLabel.Visible = true;
+            return ServiceResult<SystemHealth>.Fail(
+                ErrorCodes.InvalidStateTransition,
+                "Backup and restore are disabled while Demo Mode is active.");
+        }
+
         var result = _studioService.RestoreDatabaseBackup(sourceBackupPath);
         if (result.IsSuccess && result.Data is not null)
         {
@@ -1210,26 +1264,32 @@ public sealed class SettingsView : UserControl, IThemeableView
             return;
         }
 
-        var isSystemRefresh = envelope.EventType is
-            DomainEventTypes.StudioDatabaseRestored or
+        var isDatabaseRestored = string.Equals(envelope.EventType, DomainEventTypes.StudioDatabaseRestored, StringComparison.Ordinal);
+        var isStatusRefreshEvent = envelope.EventType is
             DomainEventTypes.SystemMigrationApplied or
             DomainEventTypes.SystemDemoDataSeeded or
             DomainEventTypes.SystemDemoDataCleared;
-        if (!isSystemRefresh && !string.Equals(envelope.EventType, DomainEventTypes.StudioProfileUpdated, StringComparison.Ordinal))
+        var isProfileUpdated = string.Equals(envelope.EventType, DomainEventTypes.StudioProfileUpdated, StringComparison.Ordinal);
+
+        if (!isDatabaseRestored && !isStatusRefreshEvent && !isProfileUpdated)
         {
             return;
         }
 
-        if (!isSystemRefresh && HasUnsavedChanges)
+        if (isProfileUpdated && HasUnsavedChanges)
         {
             return;
         }
+
+        Action refreshAction = isDatabaseRestored || !HasUnsavedChanges
+            ? LoadFromBackend
+            : RefreshSystemStatusOnly;
 
         if (IsHandleCreated && InvokeRequired)
         {
             try
             {
-                BeginInvoke(LoadFromBackend);
+                BeginInvoke(refreshAction);
             }
             catch (ObjectDisposedException)
             {
@@ -1240,6 +1300,6 @@ public sealed class SettingsView : UserControl, IThemeableView
             return;
         }
 
-        LoadFromBackend();
+        refreshAction();
     }
 }
