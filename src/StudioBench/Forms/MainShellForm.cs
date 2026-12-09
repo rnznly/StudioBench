@@ -27,6 +27,10 @@ public sealed class MainShellForm : Form
     private readonly IReportExportService? _reportExportService;
     private readonly IAppDiagnosticsService? _appDiagnosticsService;
     private readonly IDatabaseHealthService? _databaseHealthService;
+    private readonly IMigrationService? _migrationService;
+    private readonly IDemoSeedService? _demoSeedService;
+    private readonly IReleaseManifestService? _releaseManifestService;
+    private readonly WorkspaceSession? _workspaceSession;
     private readonly IDashboardService _dashboardService;
     private readonly IAppBootstrapService _bootstrapService;
     private readonly IDateProvider _dateProvider;
@@ -35,6 +39,7 @@ public sealed class MainShellForm : Form
     private readonly ThemeManager _themeManager;
     private readonly bool _ownsThemeManager;
     private readonly Func<DialogResult>? _dirtyPromptOverride;
+    private readonly Func<DomainEventEnvelope, DialogResult>? _migrationFailedPromptOverride;
 
     private readonly Panel _sidebarPanel = new();
     private readonly Panel _identityHeader = new();
@@ -58,6 +63,10 @@ public sealed class MainShellForm : Form
     private readonly MonochromeButton _themeCycleBtn = new() { Kind = MonochromeButtonKind.Secondary };
     private readonly Label _offlineStatusLabel = new();
 
+    private readonly Panel _workspaceHost = new();
+    private readonly Panel _demoBannerPanel = new();
+    private readonly Label _demoBannerLabel = new();
+    private readonly MonochromeButton _exitDemoBannerBtn = new() { Kind = MonochromeButtonKind.Secondary, Text = "exit demo mode →" };
     private readonly Panel _contentHost = new();
     private readonly ToolTip _toolTip = new();
 
@@ -73,8 +82,10 @@ public sealed class MainShellForm : Form
     private string _activeViewKey = "dashboard";
     private bool? _manualCompactOverride;
     private bool _isCompact;
+    private bool _isDemoBannerVisible;
     private Image? _studioLogoImage;
     private string _studioDisplayName = "my creative studio";
+    private DomainEventEnvelope? _lastMigrationFailedEvent;
 
     public MainShellForm()
         : this(
@@ -107,7 +118,12 @@ public sealed class MainShellForm : Form
         IDateProvider? dateProvider = null,
         IReportExportService? reportExportService = null,
         IAppDiagnosticsService? appDiagnosticsService = null,
-        IDatabaseHealthService? databaseHealthService = null)
+        IDatabaseHealthService? databaseHealthService = null,
+        IMigrationService? migrationService = null,
+        IDemoSeedService? demoSeedService = null,
+        IReleaseManifestService? releaseManifestService = null,
+        WorkspaceSession? workspaceSession = null,
+        Func<DomainEventEnvelope, DialogResult>? migrationFailedPromptOverride = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(clientService);
@@ -124,6 +140,10 @@ public sealed class MainShellForm : Form
         _reportExportService = reportExportService;
         _appDiagnosticsService = appDiagnosticsService;
         _databaseHealthService = databaseHealthService;
+        _migrationService = migrationService;
+        _demoSeedService = demoSeedService;
+        _releaseManifestService = releaseManifestService;
+        _workspaceSession = workspaceSession;
         _dashboardService = dashboardService;
         _bootstrapService = bootstrapService;
         _dateProvider = dateProvider ?? new SystemDateProvider();
@@ -132,6 +152,7 @@ public sealed class MainShellForm : Form
         _ownsThemeManager = themeManager is null;
         _themeManager = themeManager ?? new ThemeManager(logger: logger, hookSystemEvents: false);
         _dirtyPromptOverride = dirtyPromptOverride;
+        _migrationFailedPromptOverride = migrationFailedPromptOverride;
 
         Text = "StudioBench";
         StartPosition = FormStartPosition.CenterScreen;
@@ -233,6 +254,26 @@ public sealed class MainShellForm : Form
         _sidebarPanel.Controls.Add(_sidebarFooter);
         _sidebarPanel.Controls.Add(_identityHeader);
 
+        _workspaceHost.Dock = DockStyle.Fill;
+
+        _demoBannerPanel.Dock = DockStyle.Top;
+        _demoBannerPanel.Height = 38;
+        _demoBannerPanel.Padding = new Padding(16, 4, 16, 4);
+        _demoBannerPanel.Visible = false;
+
+        _demoBannerLabel.Dock = DockStyle.Fill;
+        _demoBannerLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _demoBannerLabel.Text = "DEMO MODE ACTIVE — USING ISOLATED demo.db (LIVE studio.db IS UNTOUCHED)";
+        _demoBannerLabel.AutoEllipsis = true;
+
+        _exitDemoBannerBtn.Dock = DockStyle.Right;
+        _exitDemoBannerBtn.Size = new Size(164, 28);
+        _exitDemoBannerBtn.AccessibleName = "Exit demo mode";
+        _exitDemoBannerBtn.Click += (_, _) => _ = TrySetDemoMode(false);
+
+        _demoBannerPanel.Controls.Add(_demoBannerLabel);
+        _demoBannerPanel.Controls.Add(_exitDemoBannerBtn);
+
         _contentHost.Dock = DockStyle.Fill;
         _contentHost.AutoScroll = true;
 
@@ -256,7 +297,12 @@ public sealed class MainShellForm : Form
             _logger,
             assetsDirectory,
             _appDiagnosticsService,
-            _databaseHealthService);
+            _databaseHealthService,
+            _migrationService,
+            _demoSeedService,
+            _releaseManifestService,
+            _workspaceSession,
+            TrySetDemoMode);
 
         _dashboardView.DrillDownRequested += (_, target) => TryNavigateTo(target.ViewKey, target.Preset);
         _dashboardView.QuickAddClientRequested += (_, _) =>
@@ -296,13 +342,21 @@ public sealed class MainShellForm : Form
             _contentHost.Controls.Add(entry.View);
         }
 
-        Controls.Add(_contentHost);
+        _workspaceHost.Controls.Add(_contentHost);
+        _workspaceHost.Controls.Add(_demoBannerPanel);
+
+        Controls.Add(_workspaceHost);
         Controls.Add(_sidebarPanel);
 
         _themeManager.ThemeChanged += OnThemeChanged;
         _profileSubscription = _eventBus.SubscribeAll(OnWorkspaceEventReceived);
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.ModeChanged += OnWorkspaceModeChanged;
+        }
 
         RefreshStudioIdentity();
+        UpdateDemoModeBanner();
         ApplyCurrentTheme();
         ActivateRoute("dashboard", preset: null);
         UpdateResponsiveSidebarLayout();
@@ -332,6 +386,19 @@ public sealed class MainShellForm : Form
     internal bool HasLoadedStudioLogoForTest => _studioLogoImage is not null;
 
     internal string ThemeCycleButtonTextForTest => _themeCycleBtn.Text;
+
+    internal bool IsDemoModeActive => _workspaceSession?.IsDemoMode == true;
+
+    internal bool IsDemoBannerVisibleForTest =>
+        _isDemoBannerVisible && ReferenceEquals(_demoBannerPanel.Parent, _workspaceHost) && _demoBannerPanel.Dock == DockStyle.Top;
+
+    internal string OfflineStatusTextForTest => _offlineStatusLabel.Text;
+
+    internal DomainEventEnvelope? LastMigrationFailedEventForTest => _lastMigrationFailedEvent;
+
+    internal string DemoBannerTextForTest => _demoBannerLabel.Text;
+
+    internal bool TrySetDemoModeForTest(bool enabled) => TrySetDemoMode(enabled);
 
     internal IReadOnlyList<Control> NavControlsForTest =>
         [_navDashboard, _navClients, _navProjects, _navInvoices, _navSettings];
@@ -363,28 +430,9 @@ public sealed class MainShellForm : Form
             return true;
         }
 
-        if (_routes.TryGetValue(_activeViewKey, out var current) && current.View is IThemeableView themeable && themeable.HasUnsavedChanges)
+        if (!ResolveDirtyChangesOnSwitch())
         {
-            var choice = _dirtyPromptOverride is not null
-                ? _dirtyPromptOverride()
-                : DirtyChangesPrompt.ShowPrompt(this, _themeManager.CurrentPalette, _themeManager.Typography);
-
-            if (choice == DialogResult.Cancel)
-            {
-                return false;
-            }
-
-            if (choice == DialogResult.Yes)
-            {
-                if (!themeable.TrySaveChanges())
-                {
-                    return false;
-                }
-            }
-            else if (choice == DialogResult.No)
-            {
-                themeable.DiscardChanges();
-            }
+            return false;
         }
 
         ActivateRoute(viewKey, preset);
@@ -467,6 +515,10 @@ public sealed class MainShellForm : Form
         if (disposing)
         {
             _profileSubscription.Dispose();
+            if (_workspaceSession is not null)
+            {
+                _workspaceSession.ModeChanged -= OnWorkspaceModeChanged;
+            }
             _themeManager.ThemeChanged -= OnThemeChanged;
             if (_ownsThemeManager)
             {
@@ -581,6 +633,12 @@ public sealed class MainShellForm : Form
         _sidebarPanel.BackColor = palette.Background;
         _identityHeader.BackColor = palette.Background;
         _navScrollPanel.BackColor = palette.Background;
+        _workspaceHost.BackColor = palette.Background;
+        _demoBannerPanel.BackColor = palette.Ink;
+        _demoBannerLabel.Font = typography.MicroLabel;
+        _demoBannerLabel.ForeColor = palette.Background;
+        _demoBannerLabel.BackColor = palette.Ink;
+        _exitDemoBannerBtn.ApplyTheme(palette, typography);
         _contentHost.BackColor = palette.Background;
         _sidebarFooter.BackColor = palette.Background;
 
@@ -660,14 +718,21 @@ public sealed class MainShellForm : Form
         ApplyCurrentTheme();
     }
 
-    private void ReloadWorkspaceAfterRestore()
+    private void ReloadWorkspace(bool overwriteUnsavedSettings)
     {
         RefreshStudioIdentity();
         _dashboardView.RefreshData();
         _clientsView.RefreshClients();
         _projectsView.RefreshProjects();
         _invoicesView.RefreshInvoices();
-        _settingsView.LoadFromBackend();
+        if (overwriteUnsavedSettings || !_settingsView.HasUnsavedChanges)
+        {
+            _settingsView.LoadFromBackend();
+        }
+        else
+        {
+            _settingsView.RefreshSystemStatusOnly();
+        }
     }
 
     private void OnWorkspaceEventReceived(DomainEventEnvelope envelope)
@@ -680,7 +745,11 @@ public sealed class MainShellForm : Form
         Action? action = envelope.EventType switch
         {
             DomainEventTypes.StudioProfileUpdated => RefreshStudioIdentity,
-            DomainEventTypes.StudioDatabaseRestored => ReloadWorkspaceAfterRestore,
+            DomainEventTypes.StudioDatabaseRestored => () => ReloadWorkspace(overwriteUnsavedSettings: true),
+            DomainEventTypes.SystemDemoDataSeeded => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemDemoDataCleared => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemMigrationApplied => () => ReloadWorkspace(overwriteUnsavedSettings: false),
+            DomainEventTypes.SystemMigrationFailed => () => HandleMigrationFailedEvent(envelope),
             _ => null
         };
 
@@ -705,6 +774,166 @@ public sealed class MainShellForm : Form
         }
 
         action();
+    }
+
+    private void HandleMigrationFailedEvent(DomainEventEnvelope envelope)
+    {
+        _lastMigrationFailedEvent = envelope;
+
+        var migrationName = ReadPayloadString(envelope.Payload, "failedMigrationName", "unknown migration");
+        var backupPath = ReadPayloadString(envelope.Payload, "preMigrationBackupPath", "pre-migration backup unavailable");
+        var errorMessage = ReadPayloadString(envelope.Payload, "errorMessage", "Migration step failed cleanly.");
+        var fromVersion = ReadPayloadInt(envelope.Payload, "fromVersion");
+        var rolledBack = ReadPayloadBool(envelope.Payload, "rolledBack", defaultValue: true);
+
+        DialogResult choice;
+        if (_migrationFailedPromptOverride is not null)
+        {
+            choice = _migrationFailedPromptOverride(envelope);
+        }
+        else if (Visible)
+        {
+            choice = MigrationFailedModal.ShowModal(
+                this,
+                _themeManager.CurrentPalette,
+                _themeManager.Typography,
+                migrationName,
+                fromVersion,
+                backupPath,
+                rolledBack,
+                errorMessage,
+                canExportDiagnostics: _appDiagnosticsService is not null);
+        }
+        else
+        {
+            choice = DialogResult.Cancel;
+        }
+
+        if (choice == DialogResult.Yes && _appDiagnosticsService is not null)
+        {
+            if (TryNavigateTo("settings"))
+            {
+                _settingsView.TriggerDiagnosticsExportFromAlert();
+            }
+        }
+    }
+
+    private static string ReadPayloadString(IReadOnlyDictionary<string, object?> payload, string key, string fallback) =>
+        payload.TryGetValue(key, out var raw) && raw?.ToString() is { Length: > 0 } value
+            ? value
+            : fallback;
+
+    private static int ReadPayloadInt(IReadOnlyDictionary<string, object?> payload, string key) =>
+        payload.TryGetValue(key, out var raw) && raw is not null
+            ? Convert.ToInt32(raw, System.Globalization.CultureInfo.InvariantCulture)
+            : 0;
+
+    private static bool ReadPayloadBool(IReadOnlyDictionary<string, object?> payload, string key, bool defaultValue) =>
+        payload.TryGetValue(key, out var raw) && raw is not null
+            ? Convert.ToBoolean(raw, System.Globalization.CultureInfo.InvariantCulture)
+            : defaultValue;
+
+    private bool TrySetDemoMode(bool enabled)
+    {
+        if (_workspaceSession is null)
+        {
+            return false;
+        }
+
+        if (_workspaceSession.IsDemoMode == enabled)
+        {
+            UpdateDemoModeBanner();
+            return true;
+        }
+
+        if (!ResolveDirtyChangesOnSwitch())
+        {
+            return false;
+        }
+
+        var result = enabled ? _workspaceSession.EnterDemoMode() : _workspaceSession.ExitDemoMode();
+        if (!result.IsSuccess)
+        {
+            MessageBox.Show(
+                this,
+                result.Error?.Message ?? "Unable to switch workspace database mode.",
+                "Workspace Mode Switch Failed",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void OnWorkspaceModeChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        void ApplyModeChange()
+        {
+            UpdateDemoModeBanner();
+            ReloadWorkspace(overwriteUnsavedSettings: true);
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke(ApplyModeChange);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
+
+        ApplyModeChange();
+    }
+
+    private void UpdateDemoModeBanner()
+    {
+        var inDemo = _workspaceSession?.IsDemoMode == true;
+        _isDemoBannerVisible = inDemo;
+        _demoBannerPanel.Visible = inDemo;
+        _offlineStatusLabel.Text = inDemo ? "● DEMO MODE (demo.db)" : "● OFFLINE LOCAL DB";
+    }
+
+    private bool ResolveDirtyChangesOnSwitch()
+    {
+        if (!_routes.TryGetValue(_activeViewKey, out var current) ||
+            current.View is not IThemeableView themeable ||
+            !themeable.HasUnsavedChanges)
+        {
+            return true;
+        }
+
+        var choice = _dirtyPromptOverride is not null
+            ? _dirtyPromptOverride()
+            : DirtyChangesPrompt.ShowPrompt(this, _themeManager.CurrentPalette, _themeManager.Typography);
+
+        if (choice == DialogResult.Cancel)
+        {
+            return false;
+        }
+
+        if (choice == DialogResult.Yes)
+        {
+            return themeable.TrySaveChanges();
+        }
+
+        if (choice == DialogResult.No)
+        {
+            themeable.DiscardChanges();
+        }
+
+        return true;
     }
 
     private void OnSidebarPaint(object? sender, PaintEventArgs e)

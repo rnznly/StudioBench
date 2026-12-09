@@ -16,6 +16,7 @@ public sealed class SqliteConnectionFactory
     public const int DefaultBusyTimeoutMs = 5000;
     public const int DefaultCommandTimeoutSeconds = 5;
 
+    private readonly Func<string> _databasePathProvider;
     private readonly int _busyTimeoutMs;
     private readonly int _commandTimeoutSeconds;
 
@@ -31,13 +32,30 @@ public sealed class SqliteConnectionFactory
             "StudioBench",
             "studio.db");
 
-        DatabasePath = Path.GetFullPath(
+        var resolvedPath = Path.GetFullPath(
             string.IsNullOrWhiteSpace(databasePath) ? defaultPath : databasePath);
+        _databasePathProvider = () => resolvedPath;
         _busyTimeoutMs = Math.Max(1, busyTimeoutMs);
         _commandTimeoutSeconds = Math.Max(1, commandTimeoutSeconds);
     }
 
-    public string DatabasePath { get; }
+    internal SqliteConnectionFactory(
+        Func<string> databasePathProvider,
+        int busyTimeoutMs = DefaultBusyTimeoutMs,
+        int commandTimeoutSeconds = DefaultCommandTimeoutSeconds)
+    {
+        _databasePathProvider = databasePathProvider ?? throw new ArgumentNullException(nameof(databasePathProvider));
+        _busyTimeoutMs = Math.Max(1, busyTimeoutMs);
+        _commandTimeoutSeconds = Math.Max(1, commandTimeoutSeconds);
+    }
+
+    public string DatabasePath => Path.GetFullPath(_databasePathProvider());
+
+    public static string GetDefaultDemoDatabasePath() =>
+        Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StudioBench",
+            "demo.db"));
 
     public SqliteConnection OpenConnection(bool createDirectory = true)
     {

@@ -753,7 +753,7 @@ public sealed class Phase3QaAuditTests
     }
 
     [Fact]
-    public void Stage2_CatalogAudit_ProducesAll25DomainEventsAndCoversAll10ErrorCodesSafely()
+    public void Stage4_CatalogAudit_ProducesAll32DomainEventsAndCoversAll14ErrorCodesSafely()
     {
         using var ws = new TestWorkspace(
             today: new DateOnly(2026, 8, 1),
@@ -892,13 +892,51 @@ public sealed class Phase3QaAuditTests
             OutputPath = Path.Combine(ws.RootDirectory, "audit-revenue.csv")
         }).IsSuccess);
 
+        var demoFactory = new SqliteConnectionFactory(Path.Combine(ws.RootDirectory, "audit-demo.db"));
+        var demoSeedService = new DemoSeedService(
+            demoFactory,
+            ws.ConnectionFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger);
+        Assert.True(demoSeedService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = false }).IsSuccess);
+        Assert.True(demoSeedService.ClearDemoWorkspace().IsSuccess);
+
+        var migrationDbPath = Path.Combine(ws.RootDirectory, "audit-migration.db");
+        File.Copy(ws.DatabasePath, migrationDbPath, overwrite: true);
+        var migrationFactory = new SqliteConnectionFactory(migrationDbPath);
+        var applyV2 = new MigrationService(
+            migrationFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger,
+            Path.Combine(ws.RootDirectory, "audit-backups"),
+            [new SchemaMigrationDefinition(2, "002_AddAppNotes", "CREATE TABLE IF NOT EXISTS AppNotes (Id INTEGER PRIMARY KEY);")]);
+        Assert.True(applyV2.ApplyPendingMigrations().IsSuccess);
+
+        var failV3 = new MigrationService(
+            migrationFactory,
+            ws.EventBus,
+            ws.DateProvider,
+            ws.Logger,
+            Path.Combine(ws.RootDirectory, "audit-backups"),
+            [
+                new SchemaMigrationDefinition(2, "002_AddAppNotes", "CREATE TABLE IF NOT EXISTS AppNotes (Id INTEGER PRIMARY KEY);"),
+                new SchemaMigrationDefinition(3, "003_InvalidColumn", "ALTER TABLE Invoices ADD COLUMN TotalAmount INTEGER;")
+            ]);
+
         var observedTypes = ws.PublishedEvents.Select(e => e.EventType).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(28, DomainEventTypes.All.Count);
+        // Trigger system.migration.failed before final catalog verification
+        var failedMigOutcome = failV3.ApplyPendingMigrations();
+        Assert.False(failedMigOutcome.IsSuccess);
+        observedTypes = ws.PublishedEvents.Select(e => e.EventType).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(32, DomainEventTypes.All.Count);
         var missingEvents = DomainEventTypes.All.Except(observedTypes).ToList();
         Assert.Empty(missingEvents);
 
-        // Verify all 10 canonical ErrorCodes and confirm clean user messages (no raw stack traces).
-        Assert.Equal(12, ErrorCodes.All.Count);
+        // Verify all 14 canonical ErrorCodes and confirm clean user messages (no raw stack traces).
+        Assert.Equal(14, ErrorCodes.All.Count);
         var observedErrors = new List<(string Code, string Message)>();
 
         void RecordFailure<T>(ServiceResult<T> failure)
@@ -950,6 +988,9 @@ public sealed class Phase3QaAuditTests
             ToDate = new DateOnly(1990, 1, 2),
             OutputPath = Path.Combine(ws.RootDirectory, "empty-range.csv")
         })); // ERR_EMPTY_EXPORT_DATASET
+        Assert.True(demoSeedService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = false }).IsSuccess);
+        RecordFailure(demoSeedService.SeedDemoWorkspace(new SeedDemoRequest { ForceReset = false })); // ERR_WORKSPACE_NOT_EMPTY
+        RecordFailure(failedMigOutcome); // ERR_MIGRATION_FAILED
 
         // Trigger ERR_DATABASE_LOCKED via exclusive transaction + short timeout factory.
         var shortFactory = new SqliteConnectionFactory(ws.DatabasePath, busyTimeoutMs: 80, commandTimeoutSeconds: 2);
@@ -994,6 +1035,8 @@ public sealed class Phase3QaAuditTests
         Assert.Contains(ErrorCodes.DatabaseLocked, activeCodesCovered);
         Assert.Contains(ErrorCodes.InvalidDateRange, activeCodesCovered);
         Assert.Contains(ErrorCodes.EmptyExportDataset, activeCodesCovered);
+        Assert.Contains(ErrorCodes.WorkspaceNotEmpty, activeCodesCovered);
+        Assert.Contains(ErrorCodes.MigrationFailed, activeCodesCovered);
         Assert.Contains(ErrorCodes.StorageIo, activeCodesCovered);
 
         // Verify schema constraints backing ERR_DUPLICATE_INVOICE_NO and reserved ERR_ENTITY_IN_USE.

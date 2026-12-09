@@ -1183,6 +1183,9 @@ public sealed class InvoicesView : UserControl, IThemeableView
             DomainEventTypes.StudioProfileUpdated or
             DomainEventTypes.StudioDatabaseRestored or
             DomainEventTypes.SystemDatabaseInitialized or
+            DomainEventTypes.SystemMigrationApplied or
+            DomainEventTypes.SystemDemoDataSeeded or
+            DomainEventTypes.SystemDemoDataCleared or
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
             DomainEventTypes.ClientRecordArchived or
