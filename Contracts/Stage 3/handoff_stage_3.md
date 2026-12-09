@@ -60,6 +60,9 @@
   - Backend, QA & Documentation `(Pending)`: `Efren Pongase` (`@tuboa2`)
 
 ## Related Documents
+- [[Docs/05-User-Manual/user-manual|User manual]] and [[Docs/user-manual-stage-3|App usage and RC walkthrough]]
+- [[Docs/packaging-and-installer-stage-3|Packaging and installation]] and [[Docs/release-and-deployment-stage-3|Release and deployment]]
+- [v1.0.0-rc release destination](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0-rc)
 - **Index:** [[StudioBench Index|StudioBench Index]]
 - **Upstream Stage 2:** [[Contracts/Stage 2/handoff_stage_2|Stage 2 Handoff Protocol]]
 - **Peer Stage 3:** [[Contracts/Stage 3/contracts_stage_3|contracts_stage_3.md]], [[Contracts/Stage 3/openapi_stage_3|openapi_stage_3.md]], [[Contracts/Stage 3/events_stage_3|events_stage_3.md]], [[Contracts/Stage 3/events_schema_stage_3|events_schema_stage_3.md]], [[Contracts/Stage 3/validation_requirements_stage_3|validation_requirements_stage_3.md]], [[Contracts/Stage 3/examples_stage_3|examples_stage_3.md]]

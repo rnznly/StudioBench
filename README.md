@@ -61,7 +61,7 @@ StudioBench/
 │   ├── validate_reference_schema.py         # Python SQLite DDL, index, trigger, cents & fixture verifier
 │   ├── fixtures/benchmark.sql               # Deterministic 1,000-row TRD benchmark dataset
 │   └── StudioBench.Tests/                   # xUnit scaffold smoke tests & upcoming backend/boundary suites
-└── installer/                               # (Planned — Phase 4) Inno Setup packaging script & assets
+└── installer/                               # Inno Setup packaging script & assets
 ```
 
 ---
@@ -81,7 +81,12 @@ dotnet test StudioBench.sln -c Release --no-build --verbosity normal
 dotnet run --project src/StudioBench/StudioBench.csproj
 ```
 
-- **Pre-Built Windows Installer (Phase 4 Release Target):** [GitHub Releases (`StudioBench-Setup-v1.0.0.exe`)](https://github.com/rnznly/StudioBench/releases)
+## Windows installer and release documentation
+
+- [GitHub Releases](https://github.com/rnznly/StudioBench/releases)
+- Release destinations once published: [Stage 3 RC](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0-rc) and [Stage 4 GA](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0)
+- [User manual](Docs/05-User-Manual/user-manual.md) and [Stage 3 RC app walkthrough](Docs/user-manual-stage-3.md)
+- [Packaging and installation](Docs/packaging-and-installer-stage-3.md) and [release and deployment](Docs/release-and-deployment-stage-3.md)
 
 ---
 
