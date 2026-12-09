@@ -56,7 +56,14 @@ function checkOpenApi(file) {
   if (fs.existsSync(mirror)) {
     assert.equal(fs.readFileSync(mirror, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim(), body, mirror);
   }
-  assert.equal(spec.components.schemas.Invoice.properties.totalAmount.maximum, 99999999999.99);
+  const invoice = spec.components.schemas.Invoice.properties;
+  assert.equal(invoice.totalAmount.maximum, 99999999999.99);
+  if (file.endsWith("openapi_stage_4.md")) {
+    const invoiceNumber = new RegExp(invoice.invoiceNumber.pattern);
+    assert.ok(invoiceNumber.test("INV-2026-001"), "BT-FMT-01");
+    assert.ok(invoiceNumber.test("INV-2026-1000"), "BT-FMT-01");
+    assert.equal(invoiceNumber.test("INV-26-01"), false, "BT-FMT-01");
+  }
   console.log(path.relative(contracts, file) + " · " + ids.size + " operations");
 }
 
