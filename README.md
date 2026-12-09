@@ -2,17 +2,35 @@
 
 **StudioBench** is a 100% offline Windows desktop workspace built with **.NET 8 Windows Forms (C# 12)**, **embedded SQLite (`Microsoft.Data.Sqlite`)**, and **QuestPDF**. It unifies client management, project and deliverable tracking, revision limit enforcement, payment logging, and monochrome studio-branded A4 PDF invoicing in a zero-configuration desktop application.
 
-> **Current Repository Status (`main`):** **Phase 2 Slice A (`P2A`)** solution scaffold, reconciled `1.0.3` contracts, CI contract/schema validation gates, and `20` xUnit smoke tests are **landed** (`PR #3`, `PR #4`, and `PR #5` at `1177d0c`). **Phase 2 Slice B (`P2B` — SQLite & core backend, Issue `#1`)**, **P2C (WinForms UI)**, and **Phase 3–4 (Projects, Invoicing, QuestPDF, Ops & Installer)** are in active staged delivery per [`Contracts/Phase 2/phase_2_overview.md`](Contracts/Phase%202/phase_2_overview.md).
+## Install on Windows
+
+StudioBench v1.0.0 is packaged for Windows x64 as a self-contained installer.
+
+1. From the [v1.0.0 release](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0), download `StudioBench-Setup-v1.0.0.exe` and `StudioBench-Setup-v1.0.0.exe.sha256`. Keep both files in the same folder with their original names.
+2. Open PowerShell in that folder and run:
+
+   ```powershell
+   Get-FileHash -LiteralPath '.\StudioBench-Setup-v1.0.0.exe' -Algorithm SHA256
+   ```
+
+   Compare the result with the first value in the `.sha256` file. If they differ, download the pair again before running Setup.
+3. Run the EXE from that folder. At the end, select **Launch StudioBench** or open **StudioBench** from the Start menu. First launch creates `%LocalAppData%\StudioBench\studio.db` automatically.
+
+If Setup asks for the matching checksum file, confirm both downloads are in the same folder and the sidecar ends in `.exe.sha256`. In File Explorer, turn on **View → Show → File name extensions** to check the full names.
+
+To reinstall, save your work and back up the database from **settings → local database → backup database**. Run Setup under the same Windows account. If Setup detects StudioBench running, allow it to close the app. Reopen StudioBench after installation and confirm your records are present.
+
+See the [user manual](Docs/05-User-Manual/user-manual.md) for workflow, backup, restore, and demo mode instructions.
 
 ---
 
-## Planned & Target Capabilities (`v1.0.0` Spec)
+## Features
 
-- **Dashboard Overview:** Active projects (`InProgress` / `ForReview`), pending deliverables, total unpaid balance (`Unpaid`, `Partial`, `Overdue` — excluding `Draft`, `Paid`, `Void`), overdue invoice alerts, and 7-day upcoming deadlines.
-- **Client Directory (Mini-CRM):** Add, edit, live-search, soft-archive/unarchive (`IsArchived`), and inspect per-client active project counts (`ActiveProjectsCount`) and billing summaries.
-- **Projects, Deliverables & Revision Tracker:** Track project milestones, deliverable checklists, agreed fees, and `RevisionsUsed` vs. `MaxRevisions` with a `2px` `Ink`-bordered `! LIMIT EXCEEDED` badge and pulsing dot when limits are crossed.
-- **Invoicing, Payments & Branded PDF Export:** Gap-free `INV-YYYY-NNN` numbering, Draft editing (`PUT /invoices/{id}`), dynamic line items (`decimal` `MidpointRounding.AwayFromZero`), full/partial payment logging (`Partial` retains status with `isOverdue = true` when past due), invoice voiding, OWASP-safe CSV revenue export (`IReportExportService`), and one-click Light-theme A4 monochrome PDF export (`ExportResult`) via QuestPDF.
-- **Zero-Setup Embedded SQLite + Backup:** Automatic initialization in `%LocalAppData%\StudioBench\studio.db`, online SQLite backup/restore with staged `PRAGMA integrity_check` & `PRAGMA foreign_key_check;` validation, diagnostics bundle export, schema migrations (`PRAGMA user_version;`), and defense demo seed/clear.
+- **Dashboard:** See active projects, pending deliverables, unpaid balances, overdue invoices, and deadlines in the next seven days.
+- **Clients:** Add, edit, search, archive, and unarchive clients. View each client's project counts and billing summary.
+- **Projects and revisions:** Track deliverables, deadlines, agreed rates, and revisions. StudioBench flags projects that exceed their revision limit.
+- **Invoicing and payments:** Create, edit, and issue invoices, record partial or full payments, and void eligible invoices. Export studio-branded A4 PDFs and date-filtered revenue CSVs.
+- **Local data and maintenance:** Back up and restore the SQLite database, export diagnostics, and use a separate demo workspace to try the workflow.
 
 ---
 
@@ -25,7 +43,7 @@
 | **Database** | Embedded SQLite via `Microsoft.Data.Sqlite` + `Data/schema.sql` + `PRAGMA user_version;` |
 | **PDF Generation** | QuestPDF (`2024.10.4`, Community License) |
 | **CI & Testing** | GitHub Actions ([`.github/workflows/ci.yml`](https://github.com/rnznly/StudioBench/blob/main/.github/workflows/ci.yml)) + xUnit (`tests/StudioBench.Tests/`) |
-| **Installer & Releases** | Inno Setup 6.x (`StudioBench-Setup-v1.0.0.exe` via [GitHub Releases](https://github.com/rnznly/StudioBench/releases)) |
+| **Installer & Releases** | Inno Setup 6.3 or later for packaging ([GitHub Releases](https://github.com/rnznly/StudioBench/releases)) |
 
 ---
 
@@ -52,15 +70,15 @@ StudioBench/
 ├── Docs/                                    # PRD, TRD, App Flow, Architecture, Schema, Design System & Plans
 ├── Contracts/
 │   ├── Stage 1..4/                          # Cumulative Stage 1–4 OpenAPI (1.0.3), Event, Validation & Handoff Specs
-│   └── Phase 2/                             # Active P2A (Merged) & P2B slice contracts + GitHub issue briefs
+│   └── Phase 2/                             # Phase 2 slice contracts and GitHub issue briefs
 ├── Original/                                # Archived pre-reconciliation snapshots (39 notes)
 ├── StudioBench.sln                          # Classic .NET 8 solution file
-├── src/StudioBench/                         # P2A scaffold & frozen Models/Contracts (WinForms + SQLite target)
+├── src/StudioBench/                         # WinForms app, SQLite services, and domain contracts
 ├── tests/
 │   ├── validate-contracts.cjs               # Node CI OpenAPI, YAML mirror & event JSON Schema validator
 │   ├── validate_reference_schema.py         # Python SQLite DDL, index, trigger, cents & fixture verifier
 │   ├── fixtures/benchmark.sql               # Deterministic 1,000-row TRD benchmark dataset
-│   └── StudioBench.Tests/                   # xUnit scaffold smoke tests & upcoming backend/boundary suites
+│   └── StudioBench.Tests/                   # xUnit tests for application behavior and contract boundaries
 └── installer/                               # Inno Setup packaging script & assets
 ```
 
@@ -81,12 +99,11 @@ dotnet test StudioBench.sln -c Release --no-build --verbosity normal
 dotnet run --project src/StudioBench/StudioBench.csproj
 ```
 
-## Windows installer and release documentation
+## Release documentation
 
-- [GitHub Releases](https://github.com/rnznly/StudioBench/releases)
-- Release destinations once published: [Stage 3 RC](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0-rc) and [Stage 4 GA](https://github.com/rnznly/StudioBench/releases/tag/v1.0.0)
-- [User manual](Docs/05-User-Manual/user-manual.md) and [Stage 3 RC app walkthrough](Docs/user-manual-stage-3.md)
-- [Packaging and installation](Docs/packaging-and-installer-stage-3.md) and [release and deployment](Docs/release-and-deployment-stage-3.md)
+- [Packaging and installation](Docs/packaging-and-installer-stage-3.md)
+- [Release and deployment](Docs/release-and-deployment-stage-3.md)
+- [Stage 3 RC app walkthrough](Docs/user-manual-stage-3.md)
 
 ---
 
