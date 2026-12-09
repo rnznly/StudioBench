@@ -76,7 +76,7 @@ public sealed class Stage3OperationsTests
         Assert.Contains("'+SUM(1,1)", csv);
         Assert.Contains("\"'-Unsafe project\"", csv);
         Assert.Contains(Environment.NewLine, csv);
-        Assert.Empty(Directory.GetFiles(workspace.RootDirectory, ".revenue.csv.*.tmp"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(outputPath)!, ".revenue.csv.*.tmp"));
 
         var exportedEvent = Assert.Single(
             workspace.PublishedEvents,
@@ -154,7 +154,7 @@ public sealed class Stage3OperationsTests
         var outputPath = Path.Combine(workspace.RootDirectory, "ui-export.csv");
         view.TriggerRevenueCsvExportForTest(outputPath);
         Assert.True(File.Exists(outputPath));
-        Assert.Contains("CSV EXPORTED", view.ExportResultTextForTest);
+        Assert.Contains("CSV EXPORTED", view.CsvValidationTextForTest);
     }
 
     [Fact]

@@ -63,7 +63,8 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
             AppName = "StudioBench",
             AppVersion = version,
             RuntimeTarget = RuntimeInformation.RuntimeIdentifier,
-            DeploymentMode = AppContext.GetData("IsSelfContained") is true
+            DeploymentMode = AppContext.GetData("IsSelfContained") is true ||
+                             File.Exists(Path.Combine(AppContext.BaseDirectory, "coreclr.dll"))
                 ? "self-contained"
                 : "framework-dependent",
             SchemaVersion = Math.Max(1, healthData.SchemaVersion),
