@@ -93,9 +93,10 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
         {
             return ServiceResult<ExportResult>.Fail(health.Error!);
         }
+        var healthData = health.Data!;
 
         var includesAppLog = File.Exists(_logFilePath);
-        var healthText = BuildHealthReport(health.Data!);
+        var healthText = BuildHealthReport(healthData);
         var temporaryPath = Path.Combine(
             Path.GetDirectoryName(outputPath)!,
             $".{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");
@@ -143,7 +144,7 @@ public sealed class AppDiagnosticsService : IAppDiagnosticsService
                     ["outputPath"] = AppLogger.SanitizeText(outputPath),
                     ["bytesWritten"] = bytesWritten,
                     ["includesAppLog"] = includesAppLog,
-                    ["schemaVersion"] = health.Data.SchemaVersion,
+                    ["schemaVersion"] = healthData.SchemaVersion,
                     ["format"] = Path.GetExtension(outputPath).TrimStart('.').ToLowerInvariant()
                 }
             });
