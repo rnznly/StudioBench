@@ -1,7 +1,7 @@
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Canonical Stage 1 + Stage 2 domain event producers matching <c>DomainEventEnvelope.Source</c>.
+/// Canonical Stage 1 + Stage 3 domain event producers matching <c>DomainEventEnvelope.Source</c>.
 /// </summary>
 public static class DomainEventSources
 {
@@ -12,6 +12,7 @@ public static class DomainEventSources
     public const string ProjectService = "ProjectService";
     public const string InvoiceService = "InvoiceService";
     public const string PdfExportService = "PdfExportService";
+    public const string ReportExportService = "ReportExportService";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -21,6 +22,7 @@ public static class DomainEventSources
         ClientService,
         ProjectService,
         InvoiceService,
-        PdfExportService
+        PdfExportService,
+        ReportExportService
     ];
 }
