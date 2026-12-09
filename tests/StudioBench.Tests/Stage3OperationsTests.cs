@@ -244,7 +244,7 @@ public sealed class Stage3OperationsTests
             ToDate = new DateOnly(2020, 1, 31),
             OutputPath = Path.Combine(workspace.RootDirectory, "invalid.txt")
         });
-        Assert.Equal(ErrorCodes.ValidationFailed, invalidCsv.Error?.Code);
+        Assert.Equal(ErrorCodes.ValidationFailed, invalidCsv.Error?.ErrorCode);
         Assert.Contains(invalidCsv.Error!.FieldErrors!, error => error.Rule == "PATTERN");
 
         var health = workspace.CreateDatabaseHealthService();
@@ -253,7 +253,7 @@ public sealed class Stage3OperationsTests
         {
             OutputPath = Path.Combine(workspace.RootDirectory, "invalid.csv")
         });
-        Assert.Equal(ErrorCodes.ValidationFailed, invalidDiagnostics.Error?.Code);
+        Assert.Equal(ErrorCodes.ValidationFailed, invalidDiagnostics.Error?.ErrorCode);
         Assert.Contains(invalidDiagnostics.Error!.FieldErrors!, error => error.Rule == "PATTERN");
 
         var nestedCsv = exporter.ExportRevenueCsv(new ExportRevenueCsvRequest
@@ -262,7 +262,7 @@ public sealed class Stage3OperationsTests
             ToDate = new DateOnly(2026, 12, 31),
             OutputPath = Path.Combine(workspace.RootDirectory, "nested", "revenue.csv")
         });
-        Assert.Equal(ErrorCodes.EmptyExportDataset, nestedCsv.Error?.Code);
+        Assert.Equal(ErrorCodes.EmptyExportDataset, nestedCsv.Error?.ErrorCode);
     }
 
     [Fact]
