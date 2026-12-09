@@ -77,8 +77,9 @@ public sealed class Stage3OperationsTests
         Assert.Contains(Environment.NewLine, csv);
         Assert.Empty(Directory.GetFiles(workspace.RootDirectory, ".revenue.csv.*.tmp"));
 
-        var exportedEvent = Assert.Single(workspace.PublishedEvents.Where(
-            item => item.EventType == DomainEventTypes.ReportRevenueCsvExported));
+        var exportedEvent = Assert.Single(
+            workspace.PublishedEvents,
+            item => item.EventType == DomainEventTypes.ReportRevenueCsvExported);
         Assert.Equal(2, Assert.IsType<int>(exportedEvent.Payload["rowCount"]));
         Assert.Equal(2m, Assert.IsType<decimal>(exportedEvent.Payload["totalCollected"]));
 
