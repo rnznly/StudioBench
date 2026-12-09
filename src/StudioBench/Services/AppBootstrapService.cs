@@ -8,7 +8,7 @@ namespace StudioBench.Services;
 /// </summary>
 public sealed class AppBootstrapService : IAppBootstrapService
 {
-    private const string DefaultContractVersion = "1.0.3-stage3";
+    private const string DefaultContractVersion = "1.0.3-stage4";
     private const string DefaultTargetFramework = "net8.0-windows";
 
     private readonly string _localDataDirectory;

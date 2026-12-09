@@ -1,7 +1,7 @@
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Canonical Stage 1–3 domain and operational event names published via <c>IEventBus</c>.
+/// Canonical Stage 1–4 domain and operational event names published via <c>IEventBus</c>.
 /// </summary>
 public static class DomainEventTypes
 {
@@ -9,6 +9,10 @@ public static class DomainEventTypes
     public const string SystemFirstLaunchVerified = "system.first_launch.verified";
     public const string SystemDiagnosticsExported = "system.diagnostics.exported";
     public const string SystemErrorLogged = "system.error.logged";
+    public const string SystemMigrationApplied = "system.migration.applied";
+    public const string SystemMigrationFailed = "system.migration.failed";
+    public const string SystemDemoDataSeeded = "system.demo_data.seeded";
+    public const string SystemDemoDataCleared = "system.demo_data.cleared";
     public const string StudioProfileUpdated = "studio.profile.updated";
     public const string StudioBackupCreated = "studio.backup.created";
     public const string StudioDatabaseRestored = "studio.database.restored";
@@ -40,6 +44,10 @@ public static class DomainEventTypes
         SystemFirstLaunchVerified,
         SystemDiagnosticsExported,
         SystemErrorLogged,
+        SystemMigrationApplied,
+        SystemMigrationFailed,
+        SystemDemoDataSeeded,
+        SystemDemoDataCleared,
         StudioProfileUpdated,
         StudioBackupCreated,
         StudioDatabaseRestored,

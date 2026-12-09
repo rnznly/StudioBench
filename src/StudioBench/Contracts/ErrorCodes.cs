@@ -1,7 +1,7 @@
 namespace StudioBench.Contracts;
 
 /// <summary>
-/// Canonical Stage 1–3 error codes returned via <c>ErrorResponse.ErrorCode</c>.
+/// Canonical Stage 1–4 error codes returned via <c>ErrorResponse.ErrorCode</c>.
 /// </summary>
 public static class ErrorCodes
 {
@@ -20,6 +20,8 @@ public static class ErrorCodes
     public const string DatabaseLocked = "ERR_DATABASE_LOCKED";
     public const string InvalidDateRange = "ERR_INVALID_DATE_RANGE";
     public const string EmptyExportDataset = "ERR_EMPTY_EXPORT_DATASET";
+    public const string WorkspaceNotEmpty = "ERR_WORKSPACE_NOT_EMPTY";
+    public const string MigrationFailed = "ERR_MIGRATION_FAILED";
     public const string StorageIo = "ERR_STORAGE_IO";
 
     public static readonly IReadOnlyList<string> All =
@@ -35,6 +37,8 @@ public static class ErrorCodes
         DatabaseLocked,
         InvalidDateRange,
         EmptyExportDataset,
+        WorkspaceNotEmpty,
+        MigrationFailed,
         StorageIo
     ];
 }

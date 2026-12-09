@@ -35,8 +35,8 @@ internal static class Program
 
         var eventBus = new InMemoryEventBus(logger);
         logger.AttachEventBus(eventBus);
-        var connectionFactory = new SqliteConnectionFactory();
-        var databaseInitializer = new DatabaseInitializer(connectionFactory, eventBus, dateProvider, logger);
+        var liveConnectionFactory = new SqliteConnectionFactory();
+        var databaseInitializer = new DatabaseInitializer(liveConnectionFactory, eventBus, dateProvider, logger);
 
         var initResult = databaseInitializer.Initialize();
         if (!initResult.IsSuccess)
@@ -46,26 +46,30 @@ internal static class Program
             return;
         }
 
+        var demoConnectionFactory = new SqliteConnectionFactory(SqliteConnectionFactory.GetDefaultDemoDatabasePath());
+        var workspaceSession = new WorkspaceSession(liveConnectionFactory, demoConnectionFactory, dateProvider, logger);
+        var activeConnectionFactory = workspaceSession.ActiveConnectionFactory;
+
         IAppBootstrapService bootstrapService = new AppBootstrapService(
             eventBus: eventBus,
             isP2BBackendWired: true);
 
-        var studioProfileRepo = new StudioProfileRepository(connectionFactory);
-        var clientRepo = new ClientRepository(connectionFactory, dateProvider);
-        var projectRepo = new ProjectRepository(connectionFactory, dateProvider);
-        var deliverableRepo = new DeliverableRepository(connectionFactory);
-        var invoiceRepo = new InvoiceRepository(connectionFactory, dateProvider);
-        var paymentRepo = new PaymentRepository(connectionFactory);
-        var dashboardRepo = new DashboardRepository(connectionFactory, dateProvider);
+        var studioProfileRepo = new StudioProfileRepository(activeConnectionFactory);
+        var clientRepo = new ClientRepository(activeConnectionFactory, dateProvider);
+        var projectRepo = new ProjectRepository(activeConnectionFactory, dateProvider);
+        var deliverableRepo = new DeliverableRepository(activeConnectionFactory);
+        var invoiceRepo = new InvoiceRepository(activeConnectionFactory, dateProvider);
+        var paymentRepo = new PaymentRepository(activeConnectionFactory);
+        var dashboardRepo = new DashboardRepository(activeConnectionFactory, dateProvider);
 
-        IStudioService studioService = new StudioService(studioProfileRepo, connectionFactory, eventBus, dateProvider, logger);
+        IStudioService studioService = new StudioService(studioProfileRepo, activeConnectionFactory, eventBus, dateProvider, logger);
         IClientService clientService = new ClientService(clientRepo, eventBus, dateProvider, logger);
         IProjectService projectService = new ProjectService(projectRepo, deliverableRepo, eventBus, dateProvider, logger);
         IInvoiceService invoiceService = new InvoiceService(invoiceRepo, paymentRepo, eventBus, dateProvider, logger);
         IPdfExportService pdfExportService = new PdfExportService(invoiceRepo, eventBus, dateProvider, logger);
         IDashboardService dashboardService = new DashboardService(dashboardRepo, logger);
         IDatabaseHealthService databaseHealthService = new DatabaseHealthService(
-            connectionFactory,
+            activeConnectionFactory,
             logger,
             eventBus: eventBus);
         IReportExportService reportExportService = new ReportExportService(
@@ -80,6 +84,18 @@ internal static class Program
             eventBus,
             dateProvider,
             logger);
+        IMigrationService migrationService = new MigrationService(
+            liveConnectionFactory,
+            eventBus,
+            dateProvider,
+            logger);
+        IDemoSeedService demoSeedService = new DemoSeedService(
+            demoConnectionFactory,
+            liveConnectionFactory,
+            eventBus,
+            dateProvider,
+            logger);
+        IReleaseManifestService releaseManifestService = new ReleaseManifestService(logger: logger);
 
         var overdueSync = invoiceService.RefreshOverdueStatuses();
         if (!overdueSync.IsSuccess)
@@ -102,7 +118,11 @@ internal static class Program
             dateProvider: dateProvider,
             reportExportService: reportExportService,
             appDiagnosticsService: appDiagnosticsService,
-            databaseHealthService: databaseHealthService);
+            databaseHealthService: databaseHealthService,
+            migrationService: migrationService,
+            demoSeedService: demoSeedService,
+            releaseManifestService: releaseManifestService,
+            workspaceSession: workspaceSession);
 
         Application.Run(mainShell);
     }

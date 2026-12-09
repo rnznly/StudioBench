@@ -14,9 +14,9 @@ namespace StudioBench.Tests;
 public sealed class SolutionScaffoldSmokeTests
 {
     [Fact]
-    public void FrozenCodeCatalogs_MatchExactStage3CountsAndValues()
+    public void FrozenCodeCatalogs_MatchExactStage4CountsAndValues()
     {
-        Assert.Equal(12, ErrorCodes.All.Count);
+        Assert.Equal(14, ErrorCodes.All.Count);
         Assert.Contains("ERR_VALIDATION_FAILED", ErrorCodes.All);
         Assert.Contains("ERR_NOT_FOUND", ErrorCodes.All);
         Assert.Contains("ERR_DUPLICATE_INVOICE_NO", ErrorCodes.All);
@@ -28,6 +28,8 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Contains("ERR_DATABASE_LOCKED", ErrorCodes.All);
         Assert.Contains(ErrorCodes.InvalidDateRange, ErrorCodes.All);
         Assert.Contains(ErrorCodes.EmptyExportDataset, ErrorCodes.All);
+        Assert.Contains(ErrorCodes.WorkspaceNotEmpty, ErrorCodes.All);
+        Assert.Contains(ErrorCodes.MigrationFailed, ErrorCodes.All);
         Assert.Contains("ERR_STORAGE_IO", ErrorCodes.All);
 
         Assert.Equal(9, ValidationRuleCodes.All.Count);
@@ -41,10 +43,21 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Contains("REQUIRED_TABLES", ValidationRuleCodes.All);
         Assert.Contains("EMPTY_DATASET", ValidationRuleCodes.All);
 
-        Assert.Equal(28, DomainEventTypes.All.Count);
-        Assert.Equal(8, DomainEventSources.All.Count);
+        Assert.Equal(32, DomainEventTypes.All.Count);
+        Assert.Equal(10, DomainEventSources.All.Count);
         Assert.Equal(
-            ["DatabaseInitializer", "AppLogger", "StudioService", "ClientService", "ProjectService", "InvoiceService", "PdfExportService", "ReportExportService"],
+            [
+                "DatabaseInitializer",
+                "MigrationService",
+                "DemoSeedService",
+                "AppLogger",
+                "StudioService",
+                "ClientService",
+                "ProjectService",
+                "InvoiceService",
+                "PdfExportService",
+                "ReportExportService"
+            ],
             DomainEventSources.All);
     }
 
@@ -59,7 +72,7 @@ public sealed class SolutionScaffoldSmokeTests
             Source = DomainEventSources.StudioService,
             CorrelationId = null
         };
-        Assert.Equal("3.0", envelope.SchemaVersion);
+        Assert.Equal("4.0", envelope.SchemaVersion);
 
         var camelCaseOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         var serializedWithoutCorrelation = JsonSerializer.Serialize(envelope, camelCaseOptions);
@@ -104,8 +117,8 @@ public sealed class SolutionScaffoldSmokeTests
         var invoice = new Invoice();
         Assert.Equal("₱", invoice.CurrencySymbol);
 
-        Assert.Equal("1.0.3-stage3", new BootstrapRuntimeInfo().ContractVersion);
-        Assert.Equal("1.0.3-stage3", new ContractCatalog().ContractVersion);
+        Assert.Equal("1.0.3-stage4", new BootstrapRuntimeInfo().ContractVersion);
+        Assert.Equal("1.0.3-stage4", new ContractCatalog().ContractVersion);
     }
 
     [Fact]
@@ -156,6 +169,21 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.Equal(
             typeof(ServiceResult<AppVersionInfo>),
             typeof(IAppDiagnosticsService).GetMethod(nameof(IAppDiagnosticsService.GetAppVersionInfo), Type.EmptyTypes)!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<MigrationStatusResponse>),
+            typeof(IMigrationService).GetMethod(nameof(IMigrationService.ListSchemaMigrations), Type.EmptyTypes)!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<MigrationStatusResponse>),
+            typeof(IMigrationService).GetMethod(nameof(IMigrationService.ApplyPendingMigrations), Type.EmptyTypes)!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<SeedDemoResult>),
+            typeof(IDemoSeedService).GetMethod(nameof(IDemoSeedService.SeedDemoWorkspace), [typeof(SeedDemoRequest)])!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<ClearDemoResult>),
+            typeof(IDemoSeedService).GetMethod(nameof(IDemoSeedService.ClearDemoWorkspace), Type.EmptyTypes)!.ReturnType);
+        Assert.Equal(
+            typeof(ServiceResult<ReleaseManifest>),
+            typeof(IReleaseManifestService).GetMethod(nameof(IReleaseManifestService.GetReleaseManifest), Type.EmptyTypes)!.ReturnType);
     }
 
     [Theory]
@@ -245,7 +273,7 @@ public sealed class SolutionScaffoldSmokeTests
             "StudioBench");
 
         Assert.Equal("StudioBench", result.Data!.AppName);
-        Assert.Equal("1.0.3-stage3", result.Data.ContractVersion);
+        Assert.Equal("1.0.3-stage4", result.Data.ContractVersion);
         Assert.Equal("net8.0-windows", result.Data.TargetFramework);
         Assert.True(result.Data.SchemaSqlPresent);
         Assert.True(result.Data.FontsDirectoryReady);
@@ -325,7 +353,7 @@ public sealed class SolutionScaffoldSmokeTests
     }
 
     [Fact]
-    public void ContractCatalogService_GetCatalog_ReturnsAll15InterfacesAnd28Stage3Events()
+    public void ContractCatalogService_GetCatalog_ReturnsAll18InterfacesAnd32Stage4Events()
     {
         var service = new ContractCatalogService();
         var result = service.GetCatalog();
@@ -334,8 +362,8 @@ public sealed class SolutionScaffoldSmokeTests
         Assert.NotNull(result.Data);
 
         var catalog = result.Data!;
-        Assert.Equal("1.0.3-stage3", catalog.ContractVersion);
-        Assert.Equal("3.0", catalog.EventEnvelopeSchemaVersion);
+        Assert.Equal("1.0.3-stage4", catalog.ContractVersion);
+        Assert.Equal("4.0", catalog.EventEnvelopeSchemaVersion);
         Assert.Equal(ErrorCodes.All, catalog.ErrorCodes);
         Assert.Equal(ValidationRuleCodes.All, catalog.ValidationRuleCodes);
         Assert.Equal(DomainEventTypes.All, catalog.EventTypes);
@@ -346,6 +374,10 @@ public sealed class SolutionScaffoldSmokeTests
             "system.first_launch.verified",
             "system.diagnostics.exported",
             "system.error.logged",
+            "system.migration.applied",
+            "system.migration.failed",
+            "system.demo_data.seeded",
+            "system.demo_data.cleared",
             "studio.profile.updated",
             "studio.backup.created",
             "studio.database.restored",
@@ -372,7 +404,7 @@ public sealed class SolutionScaffoldSmokeTests
             "report.revenue_csv.exported"
         };
         Assert.Equal(expectedEventTypes, catalog.EventTypes);
-        Assert.Equal(15, catalog.ServiceInterfaces.Count);
+        Assert.Equal(18, catalog.ServiceInterfaces.Count);
 
         var expectedInterfaces = new[]
         {
@@ -380,6 +412,9 @@ public sealed class SolutionScaffoldSmokeTests
             nameof(IContractCatalogService),
             nameof(IDatabaseInitializer),
             nameof(IDatabaseHealthService),
+            nameof(IMigrationService),
+            nameof(IDemoSeedService),
+            nameof(IReleaseManifestService),
             nameof(IEventBus),
             nameof(IAppLogger),
             nameof(IDateProvider),

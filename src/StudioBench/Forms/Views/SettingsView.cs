@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using StudioBench.Contracts;
 using StudioBench.Data;
 using StudioBench.Models;
+using StudioBench.Services;
 using StudioBench.UI;
 
 namespace StudioBench.Forms.Views;
@@ -17,6 +18,12 @@ public sealed class SettingsView : UserControl, IThemeableView
     private readonly IAppBootstrapService _bootstrapService;
     private readonly IAppDiagnosticsService? _appDiagnosticsService;
     private readonly IDatabaseHealthService? _databaseHealthService;
+    private readonly IMigrationService? _migrationService;
+    private readonly IDemoSeedService? _demoSeedService;
+    private readonly IReleaseManifestService? _releaseManifestService;
+    private readonly WorkspaceSession? _workspaceSession;
+    private readonly Func<bool, bool>? _toggleDemoModeHandler;
+    private readonly Func<bool>? _confirmDemoResetOverride;
     private readonly IEventBus _eventBus;
     private readonly ThemeManager _themeManager;
     private readonly IAppLogger _logger;
@@ -65,6 +72,14 @@ public sealed class SettingsView : UserControl, IThemeableView
     private readonly MonochromeButton _exportDiagnosticsBtn = new() { Text = "export diagnostics ↗", Kind = MonochromeButtonKind.Secondary };
     private readonly MonochromeButton _firstLaunchCheckBtn = new() { Text = "run first-launch check", Kind = MonochromeButtonKind.Secondary };
     private readonly Label _backupResultLabel = new();
+    private readonly Label _releaseManifestLabel = new();
+    private readonly Label _migrationStatusLabel = new();
+    private readonly MonochromeButton _applyMigrationsBtn = new() { Text = "apply migrations →", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _migrationResultLabel = new();
+    private readonly MonochromeButton _demoModeToggleBtn = new() { Text = "enter demo mode →", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _seedDemoBtn = new() { Text = "seed demo data", Kind = MonochromeButtonKind.Secondary };
+    private readonly MonochromeButton _clearDemoBtn = new() { Text = "clear demo data", Kind = MonochromeButtonKind.Secondary };
+    private readonly Label _demoStatusLabel = new();
 
     private CodeAnastasyaPalette _palette = CodeAnastasyaPalette.CreateLight();
     private TypographyRegistry? _typography;
@@ -82,7 +97,13 @@ public sealed class SettingsView : UserControl, IThemeableView
         IAppLogger logger,
         string? assetsDirectory = null,
         IAppDiagnosticsService? appDiagnosticsService = null,
-        IDatabaseHealthService? databaseHealthService = null)
+        IDatabaseHealthService? databaseHealthService = null,
+        IMigrationService? migrationService = null,
+        IDemoSeedService? demoSeedService = null,
+        IReleaseManifestService? releaseManifestService = null,
+        WorkspaceSession? workspaceSession = null,
+        Func<bool, bool>? toggleDemoModeHandler = null,
+        Func<bool>? confirmDemoResetOverride = null)
     {
         ArgumentNullException.ThrowIfNull(studioService);
         ArgumentNullException.ThrowIfNull(bootstrapService);
@@ -94,6 +115,12 @@ public sealed class SettingsView : UserControl, IThemeableView
         _bootstrapService = bootstrapService;
         _appDiagnosticsService = appDiagnosticsService;
         _databaseHealthService = databaseHealthService;
+        _migrationService = migrationService;
+        _demoSeedService = demoSeedService;
+        _releaseManifestService = releaseManifestService;
+        _workspaceSession = workspaceSession;
+        _toggleDemoModeHandler = toggleDemoModeHandler;
+        _confirmDemoResetOverride = confirmDemoResetOverride;
         _eventBus = eventBus;
         _themeManager = themeManager;
         _logger = logger;
@@ -215,7 +242,7 @@ public sealed class SettingsView : UserControl, IThemeableView
         _dbRule.Dock = DockStyle.Top;
         _dbRule.Height = 1;
 
-        var dbPanel = new Panel { Dock = DockStyle.Top, Height = 280, Padding = new Padding(0, 10, 0, 8) };
+        var dbPanel = new Panel { Dock = DockStyle.Top, Height = 472, Padding = new Padding(0, 10, 0, 8) };
         _dbPathLabel.Location = new Point(0, 10);
         _dbPathLabel.Size = new Size(650, 20);
         _dbPathLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -270,6 +297,54 @@ public sealed class SettingsView : UserControl, IThemeableView
         _backupResultLabel.AutoEllipsis = true;
         _backupResultLabel.Visible = false;
 
+        _releaseManifestLabel.Location = new Point(0, 274);
+        _releaseManifestLabel.Size = new Size(650, 20);
+        _releaseManifestLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _releaseManifestLabel.AutoEllipsis = true;
+        _releaseManifestLabel.Text = "RELEASE MANIFEST: standalone / unavailable";
+
+        _migrationStatusLabel.Location = new Point(0, 298);
+        _migrationStatusLabel.Size = new Size(650, 20);
+        _migrationStatusLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _migrationStatusLabel.AutoEllipsis = true;
+        _migrationStatusLabel.Text = "SCHEMA MIGRATIONS: unavailable";
+
+        _applyMigrationsBtn.Size = new Size(190, 34);
+        _applyMigrationsBtn.AccessibleName = "Apply pending schema migrations";
+        _applyMigrationsBtn.Location = new Point(0, 324);
+        _applyMigrationsBtn.Enabled = _migrationService is not null;
+        _applyMigrationsBtn.Click += (_, _) => _ = ExecuteApplyMigrations();
+
+        _migrationResultLabel.Location = new Point(0, 364);
+        _migrationResultLabel.Size = new Size(650, 22);
+        _migrationResultLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _migrationResultLabel.AutoEllipsis = true;
+        _migrationResultLabel.Visible = false;
+
+        _demoModeToggleBtn.Size = new Size(176, 34);
+        _demoModeToggleBtn.AccessibleName = "Toggle isolated demo mode";
+        _demoModeToggleBtn.Location = new Point(0, 394);
+        _demoModeToggleBtn.Enabled = _workspaceSession is not null || _toggleDemoModeHandler is not null;
+        _demoModeToggleBtn.Click += (_, _) => ToggleDemoMode();
+
+        _seedDemoBtn.Size = new Size(156, 34);
+        _seedDemoBtn.AccessibleName = "Seed isolated demo workspace";
+        _seedDemoBtn.Location = new Point(186, 394);
+        _seedDemoBtn.Enabled = _demoSeedService is not null;
+        _seedDemoBtn.Click += (_, _) => _ = ExecuteSeedDemo();
+
+        _clearDemoBtn.Size = new Size(156, 34);
+        _clearDemoBtn.AccessibleName = "Clear isolated demo workspace";
+        _clearDemoBtn.Location = new Point(352, 394);
+        _clearDemoBtn.Enabled = _demoSeedService is not null;
+        _clearDemoBtn.Click += (_, _) => _ = ExecuteClearDemo();
+
+        _demoStatusLabel.Location = new Point(0, 434);
+        _demoStatusLabel.Size = new Size(650, 24);
+        _demoStatusLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _demoStatusLabel.AutoEllipsis = true;
+        _demoStatusLabel.Visible = false;
+
         dbPanel.Controls.Add(_dbPathLabel);
         dbPanel.Controls.Add(_dbScopeNoteLabel);
         dbPanel.Controls.Add(_appVersionLabel);
@@ -280,6 +355,14 @@ public sealed class SettingsView : UserControl, IThemeableView
         dbPanel.Controls.Add(_backupDbBtn);
         dbPanel.Controls.Add(_restoreDbBtn);
         dbPanel.Controls.Add(_backupResultLabel);
+        dbPanel.Controls.Add(_releaseManifestLabel);
+        dbPanel.Controls.Add(_migrationStatusLabel);
+        dbPanel.Controls.Add(_applyMigrationsBtn);
+        dbPanel.Controls.Add(_migrationResultLabel);
+        dbPanel.Controls.Add(_demoModeToggleBtn);
+        dbPanel.Controls.Add(_seedDemoBtn);
+        dbPanel.Controls.Add(_clearDemoBtn);
+        dbPanel.Controls.Add(_demoStatusLabel);
 
         // Reverse visual order for Dock = Top.
         _measureColumn.Controls.Add(dbPanel);
@@ -377,10 +460,16 @@ public sealed class SettingsView : UserControl, IThemeableView
     public void LoadFromBackend()
     {
         LoadAppVersion();
+        LoadReleaseManifest();
+        LoadMigrationStatus();
+        UpdateDatabaseModeControls();
+
         var runtimeInfo = _bootstrapService.GetRuntimeInfo();
-        if (runtimeInfo.IsSuccess && runtimeInfo.Data is not null)
+        var activePath = _workspaceSession?.ActiveDatabasePath
+                         ?? (runtimeInfo.IsSuccess && runtimeInfo.Data is not null ? runtimeInfo.Data.DatabasePath : string.Empty);
+        if (!string.IsNullOrWhiteSpace(activePath))
         {
-            _dbPathLabel.Text = $"DB PATH: {runtimeInfo.Data.DatabasePath}";
+            _dbPathLabel.Text = $"DB PATH: {activePath}";
         }
 
         var result = _studioService.GetProfile();
@@ -497,6 +586,22 @@ public sealed class SettingsView : UserControl, IThemeableView
         _restoreDbBtn.ApplyTheme(palette, typography);
         _backupResultLabel.Font = typography.MicroLabel;
         _backupResultLabel.ForeColor = palette.Ink;
+        _releaseManifestLabel.Font = typography.MicroLabel;
+        _releaseManifestLabel.ForeColor = palette.TextMuted;
+        _releaseManifestLabel.BackColor = palette.Background;
+        _migrationStatusLabel.Font = typography.MicroLabel;
+        _migrationStatusLabel.ForeColor = palette.Ink;
+        _migrationStatusLabel.BackColor = palette.Background;
+        _applyMigrationsBtn.ApplyTheme(palette, typography);
+        _migrationResultLabel.Font = typography.MicroLabel;
+        _migrationResultLabel.ForeColor = palette.Ink;
+        _migrationResultLabel.BackColor = palette.Background;
+        _demoModeToggleBtn.ApplyTheme(palette, typography);
+        _seedDemoBtn.ApplyTheme(palette, typography);
+        _clearDemoBtn.ApplyTheme(palette, typography);
+        _demoStatusLabel.Font = typography.MicroLabel;
+        _demoStatusLabel.ForeColor = palette.Ink;
+        _demoStatusLabel.BackColor = palette.Background;
 
         _logoPreviewBox.Invalidate();
     }
@@ -603,6 +708,62 @@ public sealed class SettingsView : UserControl, IThemeableView
 
     internal string DiagnosticsResultTextForTest => _diagnosticsResultLabel.Text;
 
+    internal string MigrationStatusTextForTest => _migrationStatusLabel.Text;
+
+    internal string MigrationResultTextForTest => _migrationResultLabel.Text;
+
+    internal string ReleaseManifestTextForTest => _releaseManifestLabel.Text;
+
+    internal string DemoStatusTextForTest => _demoStatusLabel.Text;
+
+    internal void TriggerApplyMigrationsForTest()
+    {
+        if (_applyMigrationsBtn.CanSelect)
+        {
+            _applyMigrationsBtn.PerformClick();
+        }
+        else
+        {
+            _ = ExecuteApplyMigrations();
+        }
+    }
+
+    internal void TriggerSeedDemoForTest()
+    {
+        if (_seedDemoBtn.CanSelect)
+        {
+            _seedDemoBtn.PerformClick();
+        }
+        else
+        {
+            _ = ExecuteSeedDemo();
+        }
+    }
+
+    internal void TriggerClearDemoForTest()
+    {
+        if (_clearDemoBtn.CanSelect)
+        {
+            _clearDemoBtn.PerformClick();
+        }
+        else
+        {
+            _ = ExecuteClearDemo();
+        }
+    }
+
+    internal void TriggerToggleDemoModeForTest()
+    {
+        if (_demoModeToggleBtn.CanSelect)
+        {
+            _demoModeToggleBtn.PerformClick();
+        }
+        else
+        {
+            ToggleDemoMode();
+        }
+    }
+
     internal void TriggerFirstLaunchCheckForTest() => _firstLaunchCheckBtn.PerformClick();
 
     internal void TriggerDiagnosticsExportForTest(string outputPath)
@@ -643,6 +804,172 @@ public sealed class SettingsView : UserControl, IThemeableView
         _appVersionLabel.Text =
             $"APP VERSION {result.Data.AppVersion} · {result.Data.RuntimeTarget} · " +
             $"{result.Data.DeploymentMode} · DB SCHEMA {result.Data.SchemaVersion}";
+    }
+
+    private void LoadReleaseManifest()
+    {
+        if (_releaseManifestService is null)
+        {
+            return;
+        }
+
+        var result = _releaseManifestService.GetReleaseManifest();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _releaseManifestLabel.Text = "RELEASE MANIFEST: standalone (not installed via Setup)";
+            return;
+        }
+
+        var digestPrefix = result.Data.Sha256Checksum.Length >= 12
+            ? result.Data.Sha256Checksum[..12]
+            : result.Data.Sha256Checksum;
+        _releaseManifestLabel.Text =
+            $"RELEASE MANIFEST {result.Data.ReleaseTag} · {result.Data.InstallerFileName} · SHA256 {digestPrefix}…";
+    }
+
+    private void LoadMigrationStatus()
+    {
+        if (_migrationService is null)
+        {
+            return;
+        }
+
+        var result = _migrationService.ListSchemaMigrations();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _migrationStatusLabel.Text = $"SCHEMA MIGRATIONS UNAVAILABLE: {result.Error?.Message}";
+            return;
+        }
+
+        _migrationStatusLabel.Text =
+            $"SCHEMA VERSION v{result.Data.CurrentSchemaVersion} · {result.Data.AppliedMigrations.Count} APPLIED · {result.Data.PendingCount} PENDING";
+    }
+
+    private void UpdateDatabaseModeControls()
+    {
+        var inDemo = _workspaceSession?.IsDemoMode == true;
+        _backupDbBtn.Enabled = !inDemo;
+        _restoreDbBtn.Enabled = !inDemo;
+        _demoModeToggleBtn.Text = inDemo ? "exit demo mode →" : "enter demo mode →";
+    }
+
+    private ServiceResult<MigrationStatusResponse> ExecuteApplyMigrations()
+    {
+        if (_migrationService is null)
+        {
+            return ServiceResult<MigrationStatusResponse>.Fail(
+                ErrorCodes.StorageIo,
+                "Migration service is unavailable.");
+        }
+
+        var result = _migrationService.ApplyPendingMigrations();
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _migrationResultLabel.Text = $"MIGRATION FAILED: {result.Error?.Message}";
+        }
+        else
+        {
+            LoadMigrationStatus();
+            LoadAppVersion();
+            _migrationResultLabel.Text =
+                $"MIGRATIONS AT v{result.Data.CurrentSchemaVersion} ({result.Data.AppliedMigrations.Count} APPLIED)";
+        }
+
+        _migrationResultLabel.Visible = true;
+        return result;
+    }
+
+    private void ToggleDemoMode()
+    {
+        var target = _workspaceSession?.IsDemoMode != true;
+        var switched = _toggleDemoModeHandler?.Invoke(target) ??
+                       (_workspaceSession is not null && (target
+                           ? _workspaceSession.EnterDemoMode().IsSuccess
+                           : _workspaceSession.ExitDemoMode().IsSuccess));
+
+        if (!switched)
+        {
+            _demoStatusLabel.Text = "DEMO MODE SWITCH CANCELED OR FAILED";
+            _demoStatusLabel.Visible = true;
+            return;
+        }
+
+        UpdateDatabaseModeControls();
+        _demoStatusLabel.Text = target
+            ? "DEMO MODE ACTIVE (demo.db)"
+            : "LIVE WORKSPACE ACTIVE (studio.db)";
+        _demoStatusLabel.Visible = true;
+    }
+
+    private ServiceResult<SeedDemoResult> ExecuteSeedDemo()
+    {
+        if (_demoSeedService is null)
+        {
+            return ServiceResult<SeedDemoResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Demo seed service is unavailable.");
+        }
+
+        var result = _demoSeedService.SeedDemoWorkspace(new SeedDemoRequest
+        {
+            ForceReset = false,
+            IncludeOverdueSample = true
+        });
+
+        if (!result.IsSuccess &&
+            string.Equals(result.Error?.ErrorCode, ErrorCodes.WorkspaceNotEmpty, StringComparison.Ordinal))
+        {
+            var confirmed = _confirmDemoResetOverride?.Invoke() ??
+                            MessageBox.Show(
+                                FindForm(),
+                                "The isolated demo database (demo.db) already contains records. Replace its sample data? Your live studio.db stays untouched.",
+                                "Reset Demo Workspace",
+                                MessageBoxButtons.YesNo,
+                                MessageBoxIcon.Question) == DialogResult.Yes;
+
+            if (!confirmed)
+            {
+                _demoStatusLabel.Text = "DEMO SEED CANCELED — EXISTING DEMO DATA KEPT";
+                _demoStatusLabel.Visible = true;
+                return result;
+            }
+
+            result = _demoSeedService.SeedDemoWorkspace(new SeedDemoRequest
+            {
+                ForceReset = true,
+                IncludeOverdueSample = true
+            });
+        }
+
+        if (!result.IsSuccess || result.Data is null)
+        {
+            _demoStatusLabel.Text = $"DEMO SEED FAILED: {result.Error?.Message}";
+        }
+        else
+        {
+            _demoStatusLabel.Text =
+                $"DEMO SEEDED (demo.db): {result.Data.ClientsSeeded} CLIENTS · {result.Data.ProjectsSeeded} PROJECTS · {result.Data.InvoicesSeeded} INVOICES";
+        }
+
+        _demoStatusLabel.Visible = true;
+        return result;
+    }
+
+    private ServiceResult<ClearDemoResult> ExecuteClearDemo()
+    {
+        if (_demoSeedService is null)
+        {
+            return ServiceResult<ClearDemoResult>.Fail(
+                ErrorCodes.StorageIo,
+                "Demo seed service is unavailable.");
+        }
+
+        var result = _demoSeedService.ClearDemoWorkspace();
+        _demoStatusLabel.Text = result.IsSuccess && result.Data is not null
+            ? $"DEMO CLEARED (demo.db): {result.Data.ClientsDeleted} CLIENTS · {result.Data.InvoicesDeleted} INVOICES REMOVED"
+            : $"DEMO CLEAR FAILED: {result.Error?.Message}";
+        _demoStatusLabel.Visible = true;
+        return result;
     }
 
     private ServiceResult<FirstLaunchVerificationResult> ExecuteFirstLaunchCheck()
@@ -883,13 +1210,17 @@ public sealed class SettingsView : UserControl, IThemeableView
             return;
         }
 
-        var isRestore = string.Equals(envelope.EventType, DomainEventTypes.StudioDatabaseRestored, StringComparison.Ordinal);
-        if (!isRestore && !string.Equals(envelope.EventType, DomainEventTypes.StudioProfileUpdated, StringComparison.Ordinal))
+        var isSystemRefresh = envelope.EventType is
+            DomainEventTypes.StudioDatabaseRestored or
+            DomainEventTypes.SystemMigrationApplied or
+            DomainEventTypes.SystemDemoDataSeeded or
+            DomainEventTypes.SystemDemoDataCleared;
+        if (!isSystemRefresh && !string.Equals(envelope.EventType, DomainEventTypes.StudioProfileUpdated, StringComparison.Ordinal))
         {
             return;
         }
 
-        if (!isRestore && HasUnsavedChanges)
+        if (!isSystemRefresh && HasUnsavedChanges)
         {
             return;
         }

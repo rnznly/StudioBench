@@ -1176,7 +1176,11 @@ public sealed class ProjectsView : UserControl, IThemeableView
 
         if (envelope.EventType is not (
             DomainEventTypes.StudioProfileUpdated or
+            DomainEventTypes.StudioDatabaseRestored or
             DomainEventTypes.SystemDatabaseInitialized or
+            DomainEventTypes.SystemMigrationApplied or
+            DomainEventTypes.SystemDemoDataSeeded or
+            DomainEventTypes.SystemDemoDataCleared or
             DomainEventTypes.ClientRecordCreated or
             DomainEventTypes.ClientRecordUpdated or
             DomainEventTypes.ClientRecordArchived or
