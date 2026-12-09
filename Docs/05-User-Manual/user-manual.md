@@ -17,7 +17,7 @@ Open **settings → studio profile**. Enter your studio and owner names and curr
 
 ## Clients and projects
 
-1. In **clients**, choose **new client**, enter a full name, and choose **create client**. Use the search field to find clients and select a row to see the client's record and billing summary. Archive inactive clients and select **show archived** to bring them back.
+1. In **clients**, choose **new client**, enter a full name, and choose **create client**. Use the search field to find clients and select a row to see the client's record and billing summary. Use **archive** for inactive clients. To bring one back, select **show archived**, then choose **unarchive** on the client row.
 2. In **projects**, choose **new project**. Select the client, enter a project title, and set the rate, revision limit, and an optional due date. Choose **create project**.
 3. Select a project to change its status, add deliverables, and check off completed work. Choose **+1 revision** when you receive a revision request. **! LIMIT EXCEEDED** appears once the count goes above the configured limit.
 
